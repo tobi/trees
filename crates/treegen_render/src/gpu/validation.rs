@@ -208,7 +208,7 @@ fn compute_cull_lod_and_shadow_streams() {
     let view = Mat4::from_translation(-eye);
     let clip = Mat4::perspective_infinite_reverse_rh(std::f32::consts::FRAC_PI_2, 1., 0.1) * view;
     let light = Mat4::orthographic_rh(-32., 32., -32., 32., 64., 0.01) * view;
-    let mut frame = [[0f32; 4]; 11];
+    let mut frame = [[0f32; 4]; 12];
     frame[..4].copy_from_slice(&clip.to_cols_array_2d());
     frame[4..8].copy_from_slice(&light.to_cols_array_2d());
     frame[8] = eye.extend(0.).to_array();
@@ -230,6 +230,10 @@ fn compute_cull_lod_and_shadow_streams() {
     trees[11] = Placement::new(eye + Vec3::new(12., 0., -10.), 0.3, 1.);
     trees[12] = Placement::new(eye + Vec3::new(12., 0., -10.), 0.3, 2.);
     trees[13] = Placement::new(eye + Vec3::new(0., 11., -10.), 0.4, 1.);
+    // A racing camera sees a fine tree and a second one crossing the
+    // 7–10 m dither band. The standard camera sees both at full detail.
+    trees[14] = Placement::new(eye - Vec3::Z * 5., 0.5, 1.);
+    trees[15] = Placement::new(eye - Vec3::Z * 7.75, 0.6, 1.);
     trees[66] = Placement::new(eye - Vec3::Z * 15., -0.5, 1.);
 
     let upload = |contents: &[u8], usage| {
@@ -240,7 +244,10 @@ fn compute_cull_lod_and_shadow_streams() {
         })
     };
     let placements = upload(bytemuck::cast_slice(&trees), BufferUsages::STORAGE);
-    let uniform = upload(bytemuck::cast_slice(&frame), BufferUsages::UNIFORM);
+    let uniform = upload(
+        bytemuck::cast_slice(&frame),
+        BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+    );
     let view_group = device.create_bind_group(&BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(1),
@@ -261,10 +268,19 @@ fn compute_cull_lod_and_shadow_streams() {
         (11, 1.),
         (12, 1.),
         (13, 1.),
+        (14, 1.),
+        (15, 1.),
         (66, 1.),
     ];
     let adaptive: [&[(usize, f32)]; 5] = [
-        &[(0, 1.), (1, 0.84375), (12, 1.), (66, 1.)],
+        &[
+            (0, 1.),
+            (1, 0.84375),
+            (12, 1.),
+            (14, 1.),
+            (15, 1.),
+            (66, 1.),
+        ],
         &[(1, -0.84375), (2, 1.), (3, 0.5)],
         &[(3, -0.5), (4, 1.), (5, 0.15625)],
         &[(5, -0.15625), (6, 1.), (7, 0.5)],
@@ -272,14 +288,44 @@ fn compute_cull_lod_and_shadow_streams() {
     ];
     // Fixed meshes have no 220 m cutoff or LOD transitions.
     let fixed_ids = (0..10)
-        .chain([12, 66])
+        .chain([12, 14, 15, 66])
         .map(|id| (id, 1.))
         .collect::<Vec<_>>();
     let fixed: [&[(usize, f32)]; 5] = [&fixed_ids, &[], &[], &[], &casters];
+    // The racing bands are 7–10, 12–16 and 23–31 m. Placement 12 is
+    // sqrt(12² + 10²) metres away. Its scale affects culling, not distance.
+    let t = (244_f32.sqrt() - 12.) / 4.;
+    let fade12 = 1. - t * t * (3. - 2. * t);
+    let racing: [&[(usize, f32)]; 5] = [
+        &[(14, 1.), (15, 0.84375)],
+        &[(0, 1.), (12, fade12), (15, -0.84375), (66, 0.15625)],
+        &[(1, 1.), (2, 0.04296875), (12, -fade12), (66, -0.15625)],
+        &[
+            (2, -0.04296875),
+            (3, 1.),
+            (4, 1.),
+            (5, 1.),
+            (6, 1.),
+            (7, 0.5),
+        ],
+        &casters,
+    ];
+    let mut reused = racing;
+    reused[4] = &[];
+    let hidden: [&[(usize, f32)]; 5] = [&[]; 5];
 
     let output = BufferUsages::STORAGE | BufferUsages::COPY_SRC;
     let visible = buffer(&device, (5 * N * size_of::<Placement>()) as u64, output);
-    for (mode, buckets) in [(1, adaptive), (0, fixed)] {
+    for (case, mode, racing, reuse, ground, buckets) in [
+        ("adaptive", 1, 0., 0., 0., adaptive),
+        ("fixed", 0, 0., 0., 0., fixed),
+        ("racing", 1, 1., 0., 1., racing),
+        ("reused shadows", 1, 1., 1., 1., reused),
+        ("hidden", 1, 1., 0., -1., hidden),
+    ] {
+        frame[10][3] = ground;
+        frame[11] = [racing, reuse, 0., 0.];
+        queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&frame));
         let bounds = [0, 1f32.to_bits(), 0, 1f32.to_bits(), N as u32, mode, 0, 0];
         let bounds = upload(bytemuck::cast_slice(&bounds), BufferUsages::UNIFORM);
         let initial = [1800u32, 900, 120, 6, 120].map(|n| [n, 0, 0, 0, 0]);
@@ -323,7 +369,7 @@ fn compute_cull_lod_and_shadow_streams() {
         for (slot, expected) in buckets.into_iter().enumerate() {
             let mut draw = initial[slot];
             draw[1] = expected.len() as u32;
-            assert_eq!(args[slot], draw, "indirect draw mode {mode}, slot {slot}");
+            assert_eq!(args[slot], draw, "indirect draw {case}, slot {slot}");
             // Atomic appends have no defined order across threads. Each
             // expected pose is unique, and the indirect count must match.
             let active = &stream[slot * N..slot * N + expected.len()];
@@ -331,12 +377,13 @@ fn compute_cull_lod_and_shadow_streams() {
                 let actual = active
                     .iter()
                     .find(|p| p.pose == trees[id].pose)
-                    .unwrap_or_else(|| panic!("missing instance {id} in mode {mode}, slot {slot}"));
+                    .unwrap_or_else(|| panic!("missing instance {id} in {case}, slot {slot}"));
                 assert_eq!(actual.axis[..2], trees[id].axis[..2]);
-                assert_eq!(actual.axis[3], 0.);
+                let phase = actual.pose[0] * 0.16 + actual.pose[2] * 0.10;
+                assert!((actual.axis[3] - phase.sin()).abs() < 2e-5);
                 assert!(
                     (actual.axis[2] - fade).abs() < 1e-5,
-                    "instance {id} in mode {mode}, slot {slot} got {:?}, expected {fade}",
+                    "instance {id} in {case}, slot {slot} got {:?}, expected {fade}",
                     actual.axis
                 );
             }

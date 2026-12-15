@@ -30,6 +30,17 @@ pub(super) struct PlanCosts {
     pub texture_bytes: usize,
     pub upload_bytes: usize,
     pub plan_ms: f64,
+    pub edit: EditCosts,
+}
+
+/// Main-world payload of the most recent change to GPU groups. These costs
+/// exclude frame uploads, other ECS work and the GPU's own build timings.
+#[derive(Default, Clone, Copy, Debug)]
+pub(super) struct EditCosts {
+    pub rebuilt: usize,
+    pub repositioned: usize,
+    pub upload_bytes: usize,
+    pub cpu_ms: f64,
 }
 
 impl PlanCosts {
@@ -63,13 +74,15 @@ struct Slot {
 }
 
 impl Slot {
-    fn prepare(recipe: Value, lod: u8, poses: Vec<Pose>) -> Self {
-        let start = Instant::now();
-        let placements = poses
+    fn placements(poses: &[Pose]) -> Vec<Placement> {
+        poses
             .iter()
             .map(|&Pose(p, yaw, s)| Placement::new(p, yaw, s))
-            .collect();
-        let group = Group::fixed(&recipe, lod, placements);
+            .collect()
+    }
+    fn prepare(recipe: Value, lod: u8, poses: Vec<Pose>) -> Self {
+        let start = Instant::now();
+        let group = Group::fixed(&recipe, lod, Self::placements(&poses));
         Self {
             recipe,
             lod,
@@ -89,16 +102,47 @@ struct Cache {
 }
 
 impl Cache {
-    fn update(&mut self, index: usize, recipe: &Value, lod: u8, poses: Vec<Pose>) {
+    fn update(
+        &mut self,
+        index: usize,
+        recipe: &Value,
+        lod: u8,
+        poses: Vec<Pose>,
+        edit: &mut EditCosts,
+    ) {
         let slot = &mut self.slots[index];
         if poses.is_empty() {
             *slot = None;
-        } else if slot
-            .as_ref()
-            .is_none_or(|s| s.lod != lod || s.poses != poses || s.recipe != *recipe)
-        {
-            *slot = Some(Slot::prepare(recipe.clone(), lod, poses));
+            return;
         }
+        if let Some(cached) = slot
+            .as_mut()
+            .filter(|s| s.lod == lod && s.recipe == *recipe)
+        {
+            if cached.poses == poses {
+                return;
+            }
+            if let Some(group) = &cached.group {
+                // Rearranging a stand keeps the original prototype and its
+                // generation time. Only the instance records need replacing.
+                let start = Instant::now();
+                cached.group = group.with_placements(Slot::placements(&poses));
+                if cached.group.is_some() {
+                    edit.cpu_ms += start.elapsed().as_secs_f64() * 1_000.;
+                    edit.repositioned += 1;
+                    edit.upload_bytes += poses.len() * size_of::<Placement>();
+                }
+                cached.poses = poses;
+                return;
+            }
+        }
+        let next = Slot::prepare(recipe.clone(), lod, poses);
+        if let Some(group) = &next.group {
+            edit.rebuilt += 1;
+            edit.upload_bytes += group.upload_bytes();
+            edit.cpu_ms += next.plan_ms;
+        }
+        *slot = Some(next);
     }
 
     fn managed(&self, index: usize) -> bool {
@@ -156,6 +200,7 @@ fn sync(
         return;
     }
 
+    let mut next = PlanCosts::default();
     if stand {
         let Some((grove, transform, children)) = grove else {
             // A deferred or empty stand cannot display the previous specimen.
@@ -173,7 +218,13 @@ fn sync(
         }
         cache.slots.resize_with(root.prototypes.len(), || None);
         for (i, poses) in placements.into_iter().enumerate() {
-            cache.update(i, &modes::render_recipe(&root.prototypes[i]), 2, poses);
+            cache.update(
+                i,
+                &modes::render_recipe(&root.prototypes[i]),
+                2,
+                poses,
+                &mut next.edit,
+            );
         }
         let children = children
             .iter()
@@ -191,11 +242,11 @@ fn sync(
             &plant.recipe,
             plant.lod,
             vec![Pose(Vec3::ZERO, 0., scale)],
+            &mut next.edit,
         );
         assign(&mut commands, id, managed, cache.managed(0));
     }
     cache.forest = Some(stand);
-    let mut next = PlanCosts::default();
     scene.groups.clear();
     for slot in cache.slots.iter().flatten() {
         if let Some(group) = &slot.group {
@@ -216,6 +267,11 @@ fn sync(
         }
     }
     scene.enabled = visible && !scene.groups.is_empty();
+    // Opening the profiler can mark the scene dirty through workspace
+    // metadata. Preserve the actual edit behind that no-op update.
+    if next.edit.rebuilt == 0 && next.edit.repositioned == 0 && next.groups == costs.groups {
+        next.edit = costs.edit;
+    }
     *costs = next;
 }
 
@@ -318,8 +374,36 @@ mod tests {
             groups[0].mesh_bytes() + groups[1].mesh_bytes()
         );
         assert!(costs.upload_bytes < costs.mesh_bytes);
+        assert_eq!(costs.edit.rebuilt, 2);
+        assert_eq!(costs.edit.upload_bytes, costs.upload_bytes);
 
         let (tree, grass) = (groups[0].clone(), groups[1].clone());
+        app.world_mut().get_mut::<Grove>(grove).unwrap().0.instances[0].position[2] = 2.;
+        app.update();
+        let moved = &app.world().resource::<GpuScene>().groups;
+        assert!(!Arc::ptr_eq(&tree, &moved[0]));
+        assert!(std::ptr::eq(tree.plan(), moved[0].plan()));
+        assert!(Arc::ptr_eq(&grass, &moved[1]));
+        let costs = app.world().resource::<PlanCosts>();
+        assert_eq!(costs.edit.rebuilt, 0);
+        assert_eq!(costs.edit.repositioned, 1);
+        assert_eq!(costs.edit.upload_bytes, 2 * size_of::<Placement>());
+        assert!(costs.edit.upload_bytes < costs.upload_bytes);
+        app.world_mut()
+            .get_mut::<Grove>(grove)
+            .unwrap()
+            .0
+            .instances
+            .push(instance(4));
+        app.update();
+        let larger = &app.world().resource::<GpuScene>().groups;
+        assert_eq!(larger[0].len(), 3);
+        assert!(std::ptr::eq(tree.plan(), larger[0].plan()));
+        assert!(Arc::ptr_eq(&grass, &larger[1]));
+        assert_eq!(
+            app.world().resource::<PlanCosts>().edit.upload_bytes,
+            3 * size_of::<Placement>()
+        );
         app.world_mut()
             .get_mut::<Grove>(grove)
             .unwrap()
@@ -327,7 +411,10 @@ mod tests {
             .prototypes[0]["age"] = 18.into();
         app.update();
         let updated = &app.world().resource::<GpuScene>().groups;
-        assert!(!Arc::ptr_eq(&tree, &updated[0]));
+        assert!(!std::ptr::eq(tree.plan(), updated[0].plan()));
         assert!(Arc::ptr_eq(&grass, &updated[1]));
+        let edit = app.world().resource::<PlanCosts>().edit;
+        assert_eq!(edit.rebuilt, 1);
+        assert_eq!(edit.upload_bytes, updated[0].upload_bytes());
     }
 }

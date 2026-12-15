@@ -34,18 +34,18 @@ CARGO_TARGET_DIR="$viewer_target" cargo build --locked --target wasm32-unknown-u
 "${bindgen[@]}" --out-dir "$tmp" "$viewer_target/wasm32-unknown-unknown/web/treegen_web.wasm"
 cp "$tmp/treegen_web.js" "$out/"
 gzip -n -6 -c "$tmp/treegen_web_bg.wasm" > "$out/viewer.bin"
-cp web/{index.html,app.js,leaf.svg,web.css} "$out/"
+cp web/{index.html,app.js,leaf.svg,web.css,performance.html} "$out/"
 cp src/specimens.png "$out/assets/"
 cp LICENSE src/ui_assets/*.txt "$out/"
 if [[ "${TREEGEN_BUNDLE_SOURCE:-1}" == 1 ]]; then
-  zip -q -r -1 "$tmp/TreeGen-Rust.zip" Cargo.toml Cargo.lock build-web.sh src crates examples tests web LICENSE README.md Studio.png Nodes.png Forest.png Impostor.png LeafDetail.png Profiler.png Trackside.png
+  zip -q -r -1 "$tmp/TreeGen-Rust.zip" Cargo.toml Cargo.lock build-web.sh src crates examples tests web scripts LICENSE README.md Studio.png Nodes.png Forest.png Impostor.png LeafDetail.png Profiler.png Trackside.png
   mv "$tmp/TreeGen-Rust.zip" "$out/"
 else
   if [[ -e "$out/TreeGen-Rust.zip" ]]; then
     echo "Use a fresh output directory when building without the source archive." >&2
     exit 1
   fi
-  sed -e 's|<a href="TreeGen-Rust.zip" download>Rust source</a>|<a href="?mode=editor\&amp;view=trackside">Trackside demo</a>|' \
+  sed -e 's|<a href="TreeGen-Rust.zip" download>Rust source</a>|<a href="?mode=editor\&amp;view=racing">Racing demo</a>|' \
       -e 's| · <a href="TreeGen-Rust.zip" download>Download source</a>||' web/index.html > "$out/index.html"
 fi
 cp LeafDetail.png Profiler.png Trackside.png examples/*.json "$out/"

@@ -313,13 +313,15 @@ async function boot() {
     }
     viewer();return;
   }
-  note(params.get("view")==="trackside"?"Preparing the track and baking tree impostors…":"Starting Bevy…",96);
+  const track=["racing","trackside"].includes(params.get("view"));
+  note(track?"Preparing the track and baking tree impostors…":"Starting Bevy…",96);
   canvas.oncontextmenu=e=>e.preventDefault();
   addEventListener("keydown",e=>{
     if((e.metaKey||e.ctrlKey)&&["s","f","o","d"].includes(e.key.toLowerCase())) e.preventDefault();
   },{capture:true});
   addEventListener("treegen-ready",()=>{
     ready=true;clearTimeout(timer);loading.hidden=true;canvas.focus({preventScroll:true});
+    if(track) el("frame-report").hidden=false;
   },{once:true});
   addEventListener("error",e=>{if(!ready || e.error instanceof WebAssembly.RuntimeError)report(e.error)});
   addEventListener("unhandledrejection",e=>{if(!ready || e.reason instanceof WebAssembly.RuntimeError)report(e.reason)});
@@ -327,7 +329,7 @@ async function boot() {
   // Start loading the large, nonessential atlas while Bevy prepares the scene.
   const hint=document.createElement("link");
   hint.rel="preload"; hint.as="fetch"; hint.crossOrigin="anonymous"; hint.href="./assets/specimens.png";
-  if (params.get("view")!=="trackside") document.head.append(hint);
+  if (!track) document.head.append(hint);
   engine.launch(chosen,initialSeed,preset,detail,params.get("view")||"",
     params.has("age")?Math.max(0,Number(params.get("age"))):undefined,
     params.has("count")?Math.max(0,Number(params.get("count"))):undefined,params.get("site")||"");

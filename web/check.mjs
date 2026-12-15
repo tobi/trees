@@ -255,3 +255,30 @@ if(process.argv.includes("--catalog")){
     }
     console.log("Generated all",species.length,"models at low detail.");
 }
+
+if (process.argv.includes("--track")) {
+    const page=await readFile(path("performance.html"),"utf8");
+    const cases=["reference","full","racing","no-trees"];
+    let reference;
+    for (const name of cases) for(const prefix of ["track-","track-reverse-"]) {
+        const file=prefix+name+".json";
+        assert(page.includes("track-"+name+".json") && page.includes(prefix), file+" missing in comparison page");
+        const capture=JSON.parse(await readFile(path(file),"utf8"));
+        reference??=capture;
+        for(const key of ["backend","renderer","width","height","present_mode","camera","warmup_frames","frames"])
+            assert.deepEqual(capture[key],reference[key],file+" "+key);
+        const samples=capture.frame_intervals_ms;
+        assert.equal(samples.length,capture.frames);
+        assert(samples.every(x=>Number.isFinite(x)&&x>0));
+        const mean=samples.reduce((a,b)=>a+b,0)/samples.length;
+        assert(Math.abs(capture.mean_frame_ms-mean)<1e-5);
+        assert.equal(capture.p95_ms,samples.toSorted((a,b)=>a-b)[Math.ceil(0.95*samples.length)-1]);
+        if(name!=="reference"){
+            assert.equal(capture.mode,name==="full"?"full":"racing");
+            assert.equal(capture.trees_enabled,name!=="no-trees");
+            assert.equal(capture.gpu_group_placements,224);
+            assert.equal(capture.msaa_samples,name==="full"?4:1);
+        }
+    }
+    console.log("Eight matched trackside captures, mean and P95 verified.");
+}

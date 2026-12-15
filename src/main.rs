@@ -38,7 +38,7 @@ fn main() -> Result<(), String> {
             }
             "--help" | "-h" => {
                 println!(
-                    "treegen [--list] [--species NAME | --load FILE] [--seed N] [--set KEY=JSON] [--lod 0|1|2] [--age YEARS] [--site SITE] [--view tree|leaves|forest|shader|impostor|profile|trackside] [--profile FILE.json] [--samples N] [--forest FILE.glb] [--atlas FILE.zip] [--levels PREFIX] [--export FILE.glb|FILE.obj|FILE.json]"
+                    "treegen [--list] [--species NAME | --load FILE] [--seed N] [--set KEY=JSON] [--lod 0|1|2] [--age YEARS] [--site SITE] [--view tree|leaves|forest|shader|impostor|profile|trackside|racing] [--profile FILE.json] [--samples N] [--forest FILE.glb] [--atlas FILE.zip] [--levels PREFIX] [--export FILE.glb|FILE.obj|FILE.json]"
                 );
                 return Ok(());
             }
@@ -152,8 +152,11 @@ fn start(p: Value, lod: u8) {
         }),
         ..default()
     }));
-    if p["workspace"] == "trackside" {
+    if p["workspace"] == "trackside" || p["workspace"] == "racing" {
         app.add_plugins((trackside::TracksidePlugin, track_bench::TrackBenchPlugin));
+        app.world_mut()
+            .resource_mut::<treegen_render::gpu::GpuScene>()
+            .racing = p["workspace"] == "racing";
     } else {
         app.add_plugins((
             TreePlugin,

@@ -38,7 +38,7 @@ fn sway(m:Mesh,t:Tree)->vec3<f32>{
     let h=max(0.005,model.height);
     let k=clamp(m.pos.y/h,0.,1.2);
     let phase=frame.eye_time.w*1.45+dot(t.pose.xz,vec2(0.16,0.10));
-    let bend=0.038*k*k*(sin(phase)+0.28*sin(2.41*phase+2.3*m.pos.z/h));
+    let bend=0.038*k*k*(t.axis.w+0.28*sin(2.41*phase+2.3*m.pos.z/h));
     let leaf=select(0.,0.004*m.uv.y,m.index>=model.wood_vertices);
     let flutter=leaf*sin(8.3*phase + dot(m.pos,vec3(41.,23.,63.))/h);
     return (t.pose.xyz + t.pose.w*(turn(m.pos,t.axis.xy)
@@ -53,15 +53,16 @@ fn attributes(m:Mesh,t:Tree,wp:vec3<f32>,clip:vec4<f32>)->Fragment{
     return attributes(m,t,w,frame.clip*vec4(w,1.));
 }
 @vertex fn caster(m:Mesh,t:Tree)->Fragment{
-    let w=sway(m,t);
+    var w=t.pose.xyz + t.pose.w*turn(m.pos,t.axis.xy);
+    if frame.options.x<0.5 { w=sway(m,t); }
     return attributes(m,t,w,frame.light*vec4(w,1.));
 }
 fn tile(i:u32)->vec2<f32>{return vec2(f32(i%4u),f32(i/4u));}
 @vertex fn bake(m:Mesh,@builtin(instance_index) i:u32)->Fragment{
-    let a = f32(i)*0.785398163;
+    let a = f32(i)*0.392699082;
     let cs=vec2(cos(a),-sin(a));
     let q=turn(m.pos-vec3(0.,model.mid,0.),cs)/model.span;
-    let uv=(tile(i)+vec2(q.x+0.5,0.5-q.y))/vec2(4.,2.);
+    let uv=(tile(i)+vec2(q.x+0.5,0.5-q.y))/vec2(4.,4.);
     let clip=vec4(uv*vec2(2.,-2.)+vec2(-1.,1.),0.5+q.z*0.95,1.);
     return Fragment(clip,m.color.rgb,m.normal.xyz,m.uv,m.pos,u32(m.index>=model.wood_vertices),1.,vec2(m.color.a,m.normal.w));
 }
@@ -97,7 +98,7 @@ fn coverage(f:Fragment){
     }
 }
 fn fog(col:vec3<f32>,p:vec3<f32>)->vec4<f32>{
-    let mist=clamp((length(p-frame.eye_time.xyz)-68.)/146.,0.,1.)*frame.ground.w;
+    let mist=clamp((length(p-frame.eye_time.xyz)-68.)/146.,0.,1.)*min(abs(frame.ground.w),1.);
     return vec4(mix(col,vec3(0.434,0.621,0.787),mist),1.);
 }
 @fragment fn foliage(f:Fragment)->@location(0) vec4<f32>{
@@ -128,11 +129,14 @@ fn fog(col:vec3<f32>,p:vec3<f32>)->vec4<f32>{
     let delta=frame.eye_time.xyz-t.pose.xyz;
     let front=normalize(vec3(delta.x,0.,delta.z));
     let right=vec3(front.z,0.,-front.x);
-    let p=t.pose.xyz+t.pose.w*(right*((corner.x-0.5)*model.span)
+    var p=t.pose.xyz+t.pose.w*(right*((corner.x-0.5)*model.span)
         +vec3(0.,model.mid+(0.5-corner.y)*model.span,0.));
+    let phase=frame.eye_time.w*1.45+dot(t.pose.xz,vec2(0.16,0.10));
+    let tilt=0.038*frame.sun_wind.w*(t.axis.w+0.28*sin(2.41*phase));
+    p+=vec3(1.,0.,0.36)*tilt*(p.y-t.pose.y);
     let local=turn(front,t.axis.xy*vec2(1.,-1.));
-    let view=u32(round(atan2(local.x,local.z)*1.27323954)+8.)%8u;
-    let uv=(tile(view)+mix(vec2(0.004),vec2(0.996),corner))/vec2(4.,2.);
+    let view=u32(round(atan2(local.x,local.z)*2.54647909)+16.)%16u;
+    let uv=(tile(view)+mix(vec2(0.004),vec2(0.996),corner))/vec2(4.,4.);
     return Fragment(frame.clip*vec4(p,1.),vec3(1.),front,uv,p,1u,t.axis.z,vec2(1.,0.));
 }
 @fragment fn distant(f:Fragment)->@location(0) vec4<f32>{
@@ -151,4 +155,26 @@ struct Ground {@builtin(position) clip:vec4<f32>, @location(0) world:vec3<f32>}
 }
 @fragment fn receiver(f:Ground)->@location(0) vec4<f32>{
     return vec4(0.025,0.037,0.05,(1.-visibility(f.world))*0.51);
+}
+
+// The vehicle and the circuit share a world-space centre and radius.
+// A derivative filter preserves the coverage of the 15 cm painted lines
+// as they narrow to fractions of a pixel in the distance.
+@vertex fn circuit_vertex(@builtin(vertex_index) vertex:u32)->Ground{
+    let side=vec2(f32(vertex&1u), f32(vertex>>1u))*2.-vec2(1.);
+    let xz=frame.eye_time.xz+side*260.;
+    let p=vec3(xz.x,0.,xz.y);
+    return Ground(frame.clip*vec4(p,1.),p);
+}
+@fragment fn road(f:Ground)->@location(0) vec4<f32>{
+    let d=abs(length(f.world.xz)-abs(frame.ground.w));
+    let footprint=max(fwidth(d),0.00001);
+    let edge=saturate((d-5.5)/footprint+0.5);
+    let paint=saturate((d-5.025)/footprint+0.5)-saturate((d-5.175)/footprint+0.5);
+    let asphalt=vec3(0.091,0.095,0.105);
+    let grass=vec3(0.168,0.319,0.1);
+    let base=mix(mix(asphalt,grass,edge),vec3(1.),paint);
+    var lit=1.;
+    if frame.ground.w>0. {lit=visibility(f.world+vec3(0.,0.016,0.));}
+    return fog(mix(base,vec3(0.025,0.037,0.05),(1.-lit)*0.51),f.world);
 }

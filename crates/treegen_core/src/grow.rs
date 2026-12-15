@@ -2,21 +2,28 @@ use super::*;
 use bevy_math::Vec4;
 use std::f32::consts::{PI, TAU};
 const UP: Vec3 = Vec3::Y;
-const GOLD: f32 = 2.3999631;
-fn radial(a: f32) -> Vec3 {
+pub(super) const GOLD: f32 = 2.3999631;
+pub(super) fn radial(a: f32) -> Vec3 {
     Vec3::new(a.cos(), 0., a.sin())
 }
 // Mulberry32, using wrapping arithmetic just like Math.imul in rules.js.
-struct Random(u32);
+pub(super) struct Random(pub(super) u32);
 impl Random {
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         self.0 = self.0.wrapping_add(0x6d2b79f5);
         let mut t = self.0;
         t = (t ^ (t >> 15)).wrapping_mul(t | 1);
         t ^= t.wrapping_add((t ^ (t >> 7)).wrapping_mul(t | 61));
         (t ^ (t >> 14)) as f32 / 4294967296.
     }
-    fn jitter(&mut self) -> f32 {
+    // A spray consumes five variates per leaf here and one for blade roll.
+    // Mulberry32 only advances by addition, so jumping is exact.
+    pub(super) fn skip_blades(&mut self, count: usize) {
+        self.0 = self
+            .0
+            .wrapping_add((count as u32).wrapping_mul(6).wrapping_mul(0x6d2b79f5));
+    }
+    pub(super) fn jitter(&mut self) -> f32 {
         2. * self.next() - 1.
     }
 }
@@ -580,6 +587,31 @@ impl Builder<'_> {
         let fresh = 0.86 + 0.13 * (phase * 3.).cos();
         let tip_amount = 0.43 + exposure * 0.55;
         let seasonal_spread = fall * (1. - fall) * amount;
+        if let Some(plan) = &mut self.plan
+            && plan.uses_shoots()
+        {
+            let length = self.size * scale * self.profile.size_scale;
+            let lod_scale = [1., 1.35, 1.94][self.lod];
+            let seed = self.leaves.0;
+            plan.shoot(
+                line,
+                count,
+                [
+                    [0., count as f32, phase, length],
+                    axis.extend(width).to_array(),
+                    light.extend(exposure).to_array(),
+                    [
+                        (seed & 65535) as f32,
+                        (seed >> 16) as f32,
+                        (line.len() - 1) as f32,
+                        lod_scale,
+                    ],
+                    [fresh, tip_amount, seasonal_spread, 0.],
+                ],
+            );
+            self.leaves.skip_blades(count);
+            return;
+        }
         for i in 0..count {
             // Distribute alternate leaves along the shoot, with jitter
             // within each interval and a small cluster at the growing tip.
@@ -668,6 +700,19 @@ impl Builder<'_> {
         };
         let habit = p["habit"].as_str().unwrap_or_default();
         let spread = num(p, "spread", 0.48);
+        // Palms place pairs directly. Other trees can expand entire shoots
+        // on the device, including irregular shoots from a custom sketch.
+        if !palm && let Some(plan) = &mut self.plan {
+            plan.begin_shoots(
+                [
+                    self.leaf.extend(self.profile.autumn).to_array(),
+                    self.tips.extend(self.profile.variation).to_array(),
+                    self.profile.orange.extend(self.profile.droop).to_array(),
+                ],
+                n * (1 + 5 * nf) + 1,
+                self.profile.width,
+            );
+        }
         // Reserve the undamaged crown in a single allocation per buffer.
         // Broken limbs and custom branch sketches have irregular topology.
         if !matches!(habit, "dead" | "charred" | "lightning" | "storm") {

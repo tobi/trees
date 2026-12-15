@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trackside performance · TreeGen Studio</title>
+<style>
+[hidden]{display:none!important}
+:root{font:100%/1.5 system-ui,sans-serif;color:#20352d;background:#f4f7f4;--ink:#182e25;--muted:#53695d;--edge:#d9e3db;--green:#136448;--pad:clamp(1rem,3vw,1.75rem);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+header{background:#fff;border-bottom:1px solid var(--edge)}
+header>div,main{width:min(68rem,94%);margin:auto}
+header>div,nav,.brand,.heading,.charthead,button{display:flex;align-items:center}
+header>div,.charthead,.heading{justify-content:space-between;gap:1rem}
+header>div{min-height:4.75rem;padding:.8rem 0;flex-wrap:wrap}
+a{color:var(--green);font-weight:600;text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #288d64;outline-offset:4px}
+.brand{color:#6d7f74;font-weight:400;font-size:1.25rem;letter-spacing:-.025em;gap:.28em;text-decoration:none}
+.brand b{color:var(--ink);font-weight:650}
+.brand svg{margin-right:.15rem}
+nav{gap:.65rem}
+nav a{border-radius:.6rem;min-height:2.75rem;padding:.62rem 1rem;border:1px solid var(--edge);font-size:.94rem;text-decoration:none}
+nav a:hover,button:hover{background:#eef5ef}
+nav a:last-child{background:var(--green);color:white;border-color:var(--green)}
+nav a:last-child:hover{background:#0e523b}
+main{padding:clamp(1.65rem,4vw,3.1rem) 0 3rem}
+h1,h2{color:var(--ink);font-weight:650;letter-spacing:-.035em}
+h1{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.12}
+h2{font-size:1.16rem;letter-spacing:-.02em}
+p{color:var(--muted)}
+.heading{margin-bottom:1.5rem;align-items:flex-end}
+.heading p{margin-top:.6rem}
+.highlight{text-align:right;flex:none;color:var(--green)}
+.highlight strong{font-weight:650;display:block;font-size:2.6rem;letter-spacing:-.045em;line-height:1.1}
+.highlight span{font-size:.92rem;font-weight:550}
+section,details{background:white;border:1px solid var(--edge);border-radius:1rem;margin-top:1rem;padding:var(--pad)}
+.charthead{flex-wrap:wrap;gap:.35rem}
+.charthead b{font-size:.94rem;font-weight:560;color:var(--muted)}
+#legend{display:grid;grid-template-columns:repeat(4,1fr);gap:.55rem;margin-top:1rem}
+button{appearance:none;cursor:pointer;gap:.5rem;background:#fff;color:var(--ink);border:1px solid var(--edge);border-radius:.55rem;min-height:2.85rem;font:inherit;font-size:.89rem;padding:.45rem .7rem;text-align:left}
+button b{font-weight:600;margin-left:auto}
+button[aria-pressed=false]{background:#f7f9f7;color:var(--muted);border-style:dashed}
+button[aria-pressed=false] i{background:transparent;border:1.5px solid var(--muted)}
+i{display:inline-block;vertical-align:middle;width:.65rem;height:.65rem;background:var(--c);border-radius:50%;flex:none}
+#trace{margin:1rem 0 .3rem;cursor:crosshair;touch-action:pan-y;user-select:none;border-radius:.3rem}
+#trace svg{display:block;width:100%;height:clamp(13rem,29vh,20rem);overflow:visible}
+text{fill:var(--muted);font: .8rem system-ui,sans-serif}
+.note,td a,summary{font-size:.9rem}
+.note{margin-top:.55rem}
+table{width:100%;border-spacing:0;text-align:right;font-size:.96rem}
+th,td{padding:.75rem .65rem;border-bottom:1px solid #e5ede6;white-space:nowrap}
+th{font-weight:600}
+th:first-child{text-align:left}
+th i{margin-right:.6rem}
+thead th{font-size:.84rem;color:var(--muted);font-weight:550}
+tr:last-child>*{border-bottom:none}
+tbody tr:nth-child(3){background:#edf7f0;color:#105537}
+section table{margin:.55rem 0}
+summary{font-weight:600;color:var(--green);cursor:pointer;min-height:1.7rem}
+details[open] summary{margin-bottom:.6rem}
+.overflow{overflow:auto}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:2rem;padding:.35rem .15rem 0}
+.columns p{font-size:.94rem;margin-top:.4rem}
+.columns h2{font-size:1.06rem}
+#notice{color:#754913}
+@media(max-width:930px){
+#legend{grid-template-columns:repeat(2,1fr)}
+button{font-size:.9rem}
+}
+@media(max-width:680px){
+header>div{gap:.55rem}
+header>div,main{width:92%}
+.heading{display:block}
+.highlight{margin-top:1rem;text-align:left;display:flex;align-items:center;gap:.7rem}
+.highlight strong{font-size:2rem}
+.columns{grid-template-columns:1fr;gap:1rem}
+nav{flex-wrap:wrap;gap:.45rem}
+nav a{font-size:.9rem;padding:.6rem .82rem}
+button{display:grid;grid-template-columns:.7rem auto;gap:.1rem .4rem;padding:.35rem .5rem;font-size:.875rem}
+button b{grid-column:2;margin:0;font-size:.92rem}
+#legend{gap:.35rem}
+section,details{padding:.85rem}
+th,td{padding:.7rem .35rem}
+#summary{font-size:.875rem}
+#summary th,#summary td{padding:.65rem .18rem}
+#summary th i{display:none}
+#summary thead th{font-size:.79rem;white-space:normal;line-height:1.25}
+}
+@media(max-width:375px){
+#summary{font-size:.8rem}
+#summary td a{font-size:.8rem}
+}
+.trials{display:flex;gap:.32rem;align-items:center;flex-wrap:wrap;margin-top:1rem}
+.trials a{font-size:.9rem;padding:.47rem .8rem;border-radius:.5rem;text-decoration:none}
+.trials a[aria-current]{background:#146447;color:white}
+.trials a:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<header><div>
+<a class="brand" href="./"><svg aria-hidden="true" width="32" height="32" viewBox="0 0 40 40"><rect width="40" height="40" fill="#146447" rx="12"/><path fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 28C3 12 22 15 29 9c4 14-3 24-14 20m-6 3c2-6 8-11 14-12"/></svg><b>TreeGen</b> Studio</a>
+<nav aria-label="Launch a scene">
+<a href="./?mode=editor&amp;view=trackside">Full detail</a>
+<a href="./?mode=editor&amp;view=racing&amp;backend=webgpu">Try Racing</a>
+</nav>
+</div></header>
+<main>
+<div class="heading">
+<div><h1>Trackside performance</h1>
+<p>224 trees along a bend · 1440 × 900 · Software Vulkan on CPU</p></div>
+<div class="highlight" hidden id="highlight"><strong id="speed"></strong><span>Racing vs. Reference</span></div>
+</div>
+<div class="trials" role="navigation" aria-label="Capture order">
+<a href="./performance.html" id="trial-0">Both trials</a>
+<a href="?trial=1" id="trial-1">First trial</a>
+<a href="?trial=2" id="trial-2">Reverse order</a>
+</div>
+<p role="status" id="notice">Loading the recorded runs…</p>
+<noscript>Enable JavaScript to compare recorded runs.</noscript>
+<div id="results" hidden>
+<section aria-labelledby="trace-title">
+<div class="charthead"><h2 id="trace-title">Frame time in milliseconds</h2><b id="sample"></b></div>
+<div id="legend" role="group" aria-label="Visible runs and selected frame times"></div>
+<div id="trace" role="slider" tabindex="0" aria-label="Inspect a frame" aria-describedby="help" aria-valuemin="1">
+<svg aria-hidden="true"></svg>
+</div>
+<p class="note" id="help">Lower is faster. Hover, tap or use the arrow keys to inspect a frame. Toggle runs above to rescale the chart.</p>
+</section>
+<section aria-labelledby="summary-title">
+<h2 id="summary-title">Whole-frame comparison</h2>
+<div class="overflow">
+<table id="summary" aria-labelledby="summary-title">
+<thead><tr><th scope="col">Run</th><th scope="col">Mean (ms)</th><th scope="col">P95 (ms)</th><th scope="col">Speed</th><th scope="col">Data</th></tr></thead><tbody></tbody>
+</table>
+</div>
+<p class="note">Reference uses commit <code>77561e6</code>. The data links open the raw JSON for each trial. Speed is the reference mean divided by each run’s mean. P95 is the time at or below which 95% of frames finished. The control hides the trees to show the cost of the remaining scene. <span id="increment"></span></p>
+</section>
+<details>
+<summary>Render timings and setup costs</summary>
+<div class="overflow" tabindex="0" role="region" aria-label="GPU timestamp measurements in milliseconds">
+<table id="passes" aria-label="Render timings in milliseconds">
+<thead><tr><th scope="col">Run</th><th scope="col">Camera</th><th scope="col">Vegetation</th><th scope="col">Culling</th><th scope="col">Shadows</th><th scope="col">Drawing</th><th scope="col">Initial build</th></tr></thead><tbody></tbody>
+</table>
+</div>
+<p class="note">All values are in milliseconds. Camera time includes the HUD and the vegetation pass. Culling, shadows and drawing sit inside that pass. Full and Racing include the procedural road in drawing. The final column measures one-time mesh expansion and baking. Combined stage times average the two trial means. A dash means no timing was recorded.</p>
+</details>
+</div>
+<div class="columns">
+<article><h2>What changes in Racing</h2>
+<p>Reference is the previous GPU renderer. Full keeps its detail distances, four samples per pixel and moving shadows. Both new modes bake 16 angles at 320 px per tile, up from eight at 128 px. This adds startup time and texture memory.</p><p> Racing uses one sample and switches to simpler geometry at 7–10 m and 12–16 m, then to billboard trees at 23–31 m. It reuses shadows baked with the trees at rest. Distant crowns can look flatter and leaf edges can shimmer.</p>
+</article>
+<article><h2>How to read the results</h2>
+<p>In the first trial, the four scenes ran in table order. The second trial reversed that order to check for timing drift. Each capture warms up for 28 frames, then follows 24 camera positions, 0.5 m apart. Both trials together contribute 48 intervals per scene. Frame times include display waits with FIFO presentation. Mesa’s CPU renderer ran these captures. The measured path spans 11.5 m. Test longer runs on the target GPU before budgeting for a race.</p>
+</article>
+</div>
+</main>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const selected = new URLSearchParams(location.search).get("trial");
+const trial = ["1","2"].includes(selected) ? Number(selected) : 0;
+get("trial-"+trial).setAttribute("aria-current","page");
+const runs = [
+  {name:"Reference", file:"track-reference.json", color:"#92501b"},
+  {name:"Full", file:"track-full.json", color:"#4264ac"},
+  {name:"Racing", file:"track-racing.json", color:"#09724a"},
+  {name:"No trees", file:"track-no-trees.json", color:"#747181"}
+];
+const trace = get("trace"), svg = trace.querySelector("svg");
+const fmt = n => Number.isFinite(n) ? n.toLocaleString("en-US",{maximumFractionDigits:2,minimumFractionDigits:2}) : "—";
+let frame = 0, lengthFrames, coordinates;
+function inspect(value){
+  frame = Math.min(lengthFrames-1,Math.max(0,Math.round(value)));
+  const title = "Trial "+(trial || (frame<24 ? 1 : 2))+" · Frame "+(frame+1)+" of "+lengthFrames+" · "+(runs[0].data.camera.step_metres*(frame%24)).toFixed(1)+" m";
+  get("sample").textContent = title;
+  const readout = [title];
+  const x = coordinates.x(frame);
+  const cursor = [`<path d="M${x},8 V${coordinates.base}" stroke="#8a9f93" stroke-dasharray="3 3"/>`];
+  for(const run of runs){
+    const ms = run.data.frame_intervals_ms[frame];
+    run.button.querySelector("b").textContent = run.show ? fmt(ms) : "Hidden";
+    if(run.show){
+      readout.push(run.name+" "+fmt(ms)+" ms");
+      cursor.push(`<circle cx="${x}" cy="${coordinates.y(ms)}" r="4.4" fill="${run.color}" stroke="white" stroke-width="1.6"/>`);
+    }
+  }
+  svg.querySelector("g").innerHTML = cursor.join("");
+  trace.setAttribute("aria-valuenow", frame+1);
+  trace.setAttribute("aria-valuetext", readout.join(", "));
+}
+function draw(){
+  const width = svg.clientWidth, height = svg.clientHeight;
+  const active = runs.filter(r=>r.show);
+  const max = Math.max(...active.flatMap(r=>r.data.frame_intervals_ms));
+  const unit = 10**Math.floor(Math.log10(max/4));
+  const step = unit * [1,1.5,2,2.5,3,4,5,6,8,10].find(n=>4*n*unit>=max);
+  const base = height-27, start = 51, end = width-13;
+  const x = i => start+(end-start)*i/(lengthFrames-1);
+  const y = v => base-(base-11)*v/(4*step);
+  coordinates = {base,start,end,x,y};
+  const chart = [];
+  for(let i=0;i<=4;i++){
+    const py = y(i*step);
+    chart.push(`<path d="M${start} ${py} H${end}" stroke="#dee7df"/><text x="${start-9}" y="${py+4}" text-anchor="end">${+(i*step).toPrecision(4)}</text>`);
+  }
+  const divisions = width<490 ? 4 : 8;
+  for(let i=0;i<=divisions;i++){
+    const j = Math.max(0,Math.round(i*lengthFrames/divisions)-1);
+    chart.push(`<text x="${x(j)}" y="${height-3}" text-anchor="middle">${j+1}</text>`);
+  }
+  chart.push(`<text x="0" y="${height-3}">Frame</text>`);
+  if(!trial) chart.push(`<path d="M${x(23.5)} 8 V${base}" stroke="#6d7f74" stroke-dasharray="4 4"/>`);
+  for(const run of active) for(let offset=0;offset<lengthFrames;offset+=24){
+    const points = run.data.frame_intervals_ms.slice(offset,offset+24).map((v,i)=>x(i+offset)+","+y(v)).join(" ");
+    chart.push(`<polyline points="${points}" fill="none" stroke="${run.color}" stroke-width="${run.name==="Racing"?3:2.3}" stroke-linejoin="round" stroke-linecap="round"/>`);
+  }
+  svg.innerHTML = chart.join("")+"<g></g>";
+  inspect(frame);
+}
+async function start(){
+  await Promise.all(runs.map(async run=>{
+    run.files = (trial ? [trial] : [1,2]).map(id=>({
+      id, url:id===1 ? run.file : run.file.replace("track-","track-reverse-")
+    }));
+    const captures=await Promise.all(run.files.map(async ({url})=>{
+      const response=await fetch("./"+url);
+      if(!response.ok)throw Error(url);
+      const d=await response.json();
+      if(d.frames!==24||d.warmup_frames!==28||d.width!==1440||d.height!==900||
+         d.camera.step_metres!==0.5||d.present_mode!=="Fifo"||d.frame_intervals_ms.length!==24||
+         !d.frame_intervals_ms.every(n=>Number.isFinite(n)&&n>0))throw Error(url);
+      return d;
+    }));
+    const samples=captures.flatMap(d=>d.frame_intervals_ms);
+    const mean=values=>values.reduce((a,b)=>a+b,0)/values.length;
+    run.data={...captures[0],frames:samples.length,frame_intervals_ms:samples,
+      mean_frame_ms:mean(samples),p95_ms:[...samples].sort((a,b)=>a-b)[Math.ceil(.95*samples.length)-1]};
+    for(const key of Object.keys(run.data).filter(k=>k.startsWith("gpu_")&&k.endsWith("_ms"))){
+      const values=captures.map(d=>d[key]);
+      run.data[key]=values.every(Number.isFinite) ? mean(values) : null;
+    }
+  }));
+  const ref = runs[0].data;
+  if(!runs.every(r=>r.data.frames===ref.frames && r.data.camera.step_metres===ref.camera.step_metres
+    &&r.data.height===ref.height&&r.data.width===ref.width&&r.data.present_mode===ref.present_mode
+    &&r.data.warmup_frames===ref.warmup_frames))throw Error("Mismatched captures");
+  lengthFrames = ref.frames;
+  trace.setAttribute("aria-valuemax",lengthFrames);
+  const speed = r => (ref.mean_frame_ms/r.data.mean_frame_ms).toFixed(2)+"×";
+  get("speed").textContent = speed(runs[2]);
+  const delta=runs[2].data.mean_frame_ms-runs[3].data.mean_frame_ms;
+  get("increment").textContent="With trees enabled, Racing took "+fmt(Math.abs(delta))+" ms "+(delta<0?"less":"more")+" per frame on average. The difference includes run-to-run variation.";
+  for(const run of runs){
+    const d = run.data, mark = `<i aria-hidden="true" style="--c:${run.color}"></i>${run.name}`;
+    const button = document.createElement("button");
+    button.innerHTML = mark+"<b></b>";
+    button.setAttribute("aria-pressed","true");
+    run.show = true;
+    run.button = button;
+    button.onclick = () => {
+      if(run.show && runs.filter(r=>r.show).length===1){
+        for(const r of runs){r.show=true;r.button.setAttribute("aria-pressed","true")}
+      }else{
+        run.show = !run.show;
+        button.setAttribute("aria-pressed",run.show);
+      }
+      draw();
+    };
+    get("legend").append(button);
+    const row = values => `<tr><th scope="row">${mark}</th>${values.map(v=>"<td>"+v+"</td>").join("")}</tr>`;
+    get("summary").tBodies[0].insertAdjacentHTML("beforeend",row([fmt(d.mean_frame_ms),fmt(d.p95_ms),run===runs[3]?"Control":speed(run),
+      run.files.map(({id,url})=>`<a href="./${url}" aria-label="${run.name} trial ${id} raw JSON">${trial?"JSON":id}</a>`).join(" · ")]));
+    get("passes").tBodies[0].insertAdjacentHTML("beforeend",row([d.gpu_camera_graph_ms,d.gpu_vegetation_ms,d.gpu_culling_ms,d.gpu_shadow_ms,d.gpu_drawing_ms,d.gpu_build_ms].map(fmt)));
+  }
+  get("notice").hidden = true;
+  get("results").hidden = get("highlight").hidden = false;
+  const point = e => {
+    const {start,end} = coordinates;
+    inspect((e.clientX-svg.getBoundingClientRect().left-start)/(end-start)*(lengthFrames-1));
+  };
+  trace.addEventListener("pointermove",point);
+  trace.addEventListener("pointerdown",point);
+  trace.addEventListener("keydown",e=>{
+    const position = {ArrowLeft:frame-1,ArrowDown:frame-1,ArrowRight:frame+1,ArrowUp:frame+1,Home:0,End:lengthFrames-1}[e.key];
+    if(position!==undefined){e.preventDefault();inspect(position)}
+  });
+  draw();
+  new ResizeObserver(draw).observe(svg);
+}
+start().catch(error=>{
+  console.error(error);
+  get("notice").hidden=false;
+  get("notice").textContent="Could not load matching captures. Reload this page from the hosted studio.";
+});
+</script>
+</body>
+</html>

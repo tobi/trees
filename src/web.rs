@@ -31,7 +31,7 @@ pub fn launch(
     }
     if matches!(
         view,
-        "trackside" | "profile" | "leaves" | "forest" | "impostor" | "shader" | "tree"
+        "trackside" | "racing" | "profile" | "leaves" | "forest" | "impostor" | "shader" | "tree"
     ) {
         recipe["workspace"] = view.into();
     }

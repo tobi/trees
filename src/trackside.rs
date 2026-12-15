@@ -144,43 +144,51 @@ fn circuit(
             commands.spawn((pose, Band(3), card.clone()));
         }
     }
-    // Grass, asphalt and painted edge lines.
-    for (offset, width, height, colour) in [
-        (0., 400., -0.02, Color::srgb_u8(84, 119, 61)),
-        (0., 11., 0., Color::srgb_u8(61, 63, 66)),
-        (-5.1, 0.15, 0.01, Color::WHITE),
-        (5.1, 0.15, 0.01, Color::WHITE),
-    ] {
-        let r = RADIUS + offset;
-        commands.spawn((
-            Mesh3d(
-                meshes.add(
-                    Annulus::new(r - width / 2., r + width / 2.)
-                        .mesh()
-                        .resolution(512),
+    // On the indirect path one fragment program shades asphalt, grass,
+    // paint, fog and shadows. Keep Bevy meshes on the fallback path.
+    if gpu.groups.len() == 2 {
+        gpu.demo_circuit = Some(RADIUS);
+    } else {
+        gpu.racing = false;
+        for (offset, width, height, colour) in [
+            (0., 400., -0.02, Color::srgb_u8(84, 119, 61)),
+            (0., 11., 0., Color::srgb_u8(61, 63, 66)),
+            (-5.1, 0.15, 0.01, Color::WHITE),
+            (5.1, 0.15, 0.01, Color::WHITE),
+        ] {
+            let r = RADIUS + offset;
+            commands.spawn((
+                Mesh3d(
+                    meshes.add(
+                        Annulus::new(r - width / 2., r + width / 2.)
+                            .mesh()
+                            .resolution(512),
+                    ),
                 ),
-            ),
-            MeshMaterial3d(materials.add(colour)),
-            Transform::from_xyz(0., height, 0.).with_rotation(Quat::from_rotation_x(-FRAC_PI_2)),
+                MeshMaterial3d(materials.add(colour)),
+                Transform::from_xyz(0., height, 0.)
+                    .with_rotation(Quat::from_rotation_x(-FRAC_PI_2)),
+            ));
+        }
+        commands.spawn((
+            DirectionalLight {
+                illuminance: 7500.,
+                shadows_enabled: gpu.groups.len() != 2,
+                ..default()
+            },
+            CascadeShadowConfigBuilder {
+                num_cascades: 2,
+                first_cascade_far_bound: 18.,
+                maximum_distance: 62.,
+                ..default()
+            }
+            .build(),
+            Transform::from_xyz(-5., 6., 4.).looking_at(Vec3::ZERO, Vec3::Y),
         ));
     }
     commands.spawn((
-        DirectionalLight {
-            illuminance: 7500.,
-            shadows_enabled: gpu.groups.len() != 2,
-            ..default()
-        },
-        CascadeShadowConfigBuilder {
-            num_cascades: 2,
-            first_cascade_far_bound: 18.,
-            maximum_distance: 62.,
-            ..default()
-        }
-        .build(),
-        Transform::from_xyz(-5., 6., 4.).looking_at(Vec3::ZERO, Vec3::Y),
-    ));
-    commands.spawn((
         Camera3d::default(),
+        if gpu.racing { Msaa::Off } else { Msaa::Sample4 },
         bevy::core_pipeline::tonemapping::Tonemapping::None,
         Projection::Perspective(PerspectiveProjection {
             fov: 58_f32.to_radians(),
@@ -224,19 +232,24 @@ fn telemetry(
     keys: Res<ButtonInput<KeyCode>>,
     mut timing: ResMut<Timing>,
     mut gpu: ResMut<GpuScene>,
-    mut visible: Local<bool>,
     mut frames: Local<u8>,
     mut vegetation: Query<&mut Visibility, With<Band>>,
+    mut msaa: Single<&mut Msaa, With<Camera3d>>,
     mut text: Single<&mut Text>,
 ) {
-    if *frames == 0 {
-        *visible = true;
+    #[cfg(not(target_arch = "wasm32"))]
+    let start_hidden = *frames == 0 && std::env::var("TREEGEN_NO_TREES").as_deref() == Ok("1");
+    #[cfg(target_arch = "wasm32")]
+    let start_hidden = false;
+    if keys.just_pressed(KeyCode::KeyR) && gpu.demo_circuit.is_some() {
+        gpu.racing = !gpu.racing;
+        **msaa = if gpu.racing { Msaa::Off } else { Msaa::Sample4 };
+        *frames = 0;
     }
-    if keys.just_pressed(KeyCode::KeyV) {
-        *visible = !*visible;
-        gpu.enabled = *visible;
+    if start_hidden || keys.just_pressed(KeyCode::KeyV) {
+        gpu.enabled = !gpu.enabled;
         for mut v in &mut vegetation {
-            *v = if *visible {
+            *v = if gpu.enabled {
                 Visibility::Inherited
             } else {
                 Visibility::Hidden
@@ -251,14 +264,14 @@ fn telemetry(
         *frames += 1;
         timing.reset();
     }
-    let state = if *visible { "Trees on" } else { "Trees off" };
+    let state = if gpu.enabled { "Trees on" } else { "Trees off" };
     let numbers = if timing.samples == 0 {
         "Warming up".to_owned()
     } else {
         let gpu = timing.gpu_ms.map_or("n/a".into(), |v| format!("{v:.2} ms"));
         let plants = timing
             .vegetation_ms
-            .map_or(String::new(), |ms| format!("    Plants {ms:.2} ms"));
+            .map_or(String::new(), |ms| format!("    Track + trees {ms:.2} ms"));
         format!(
             "{:.1} FPS    Mean {:.2} ms    P95 {:.2} ms    GPU {gpu}{plants}",
             timing.fps, timing.frame_ms, timing.p95_ms
@@ -273,11 +286,18 @@ fn telemetry(
     };
     let backend = if gpu.groups.is_empty() {
         "Mesh LOD"
+    } else if gpu.racing {
+        "GPU Racing"
     } else {
-        "GPU indirect"
+        "GPU Full"
+    };
+    let toggle = if gpu.demo_circuit.is_some() {
+        "     R  Full / Racing"
+    } else {
+        ""
     };
     let line = format!(
-        "{speed} km/h     {backend}     {state}     {numbers}\nV  Toggle trees     Space  Hold view     Down  Slow down"
+        "{speed} km/h     {backend}     {state}     {numbers}\nV  Toggle trees     Space  Hold view     Down  Slow down{toggle}"
     );
     if text.0 != line {
         text.0 = line;

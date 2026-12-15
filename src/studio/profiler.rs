@@ -269,10 +269,16 @@ impl Profiler {
                 "cpu_plan_ms":s.gpu.plan_ms,
                 "gpu_build_ms":s.gpu_build_ms,
                 "geometry_upload_bytes":s.gpu.upload_bytes,
+                "last_edit":{
+                    "rebuilt_groups":s.gpu.edit.rebuilt,
+                    "placement_only_groups":s.gpu.edit.repositioned,
+                    "geometry_upload_bytes":s.gpu.edit.upload_bytes,
+                    "cpu_plan_ms":s.gpu.edit.cpu_ms
+                },
                 "expanded_mesh_bytes":s.gpu.mesh_bytes,
                 "texture_bytes":s.gpu.texture_bytes,
                 "triangles":s.gpu.triangles, "vertices":s.gpu.vertices,
-                "scope":"CPU plan times cover compact geometry and placement preparation for each active prototype. Geometry uploads count the compact records and placements. Expanded geometry counts 24-byte vertices and 4-byte indices. Tile input, scratch space, draw lists and driver overhead are excluded. GPU build sums the original expansion and texture generation times for active groups. It is separate from steady-state sweeps and null when timestamps are unavailable or pending."
+                "scope":"CPU plan times cover the original compact geometry and placement preparation for each active prototype. Geometry uploads count all compact records and current placements. Last edit counts CPU group preparation and the geometry payload requested by the last group change. Unchanged groups contribute zero. Placement-only changes need only the new placement list when the prototype is still resident. Expanded geometry counts 24-byte vertices and 4-byte indices. Tile input, scratch space, draw lists and driver overhead are excluded. GPU build sums the original expansion and texture generation times for active groups. It is separate from steady-state sweeps and null when timestamps are unavailable or pending."
             },
             "single_plant_cpu":bench::summary(&self.recipe,&list,SAMPLES)
         })
@@ -544,6 +550,8 @@ mod tests {
             plan_ms: 0.25,
             ..default()
         });
+        p.stats.gpu.edit.repositioned = 1;
+        p.stats.gpu.edit.upload_bytes = 96;
         p.stats.gpu_build_ms = Some(1.75);
         let mut timing = Timing::default();
         timing.vegetation_samples = 24;
@@ -556,6 +564,14 @@ mod tests {
         assert_eq!(report["gpu_groups"]["instances"], 3);
         assert_eq!(report["gpu_groups"]["mesh_instances"], 1);
         assert_eq!(report["gpu_groups"]["geometry_upload_bytes"], 512);
+        assert_eq!(
+            report["gpu_groups"]["last_edit"]["geometry_upload_bytes"],
+            96
+        );
+        assert_eq!(
+            report["gpu_groups"]["last_edit"]["placement_only_groups"],
+            1
+        );
         assert_eq!(report["gpu_groups"]["cpu_plan_ms"], 0.25);
         assert_eq!(report["gpu_groups"]["gpu_build_ms"], 1.75);
         assert_eq!(report["sweep"][0]["vegetation_ms"], 0.125);

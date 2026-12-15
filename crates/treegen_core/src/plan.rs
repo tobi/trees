@@ -1,5 +1,5 @@
 //! Compact inputs for treegen_render's expand.wgsl. The seeded generator
-//! records a transported frame per wood ring and one pose per blade. Profiles
+//! records a transported frame per wood ring and a seeded curve per tree shoot. Profiles
 //! are shared across the entire plant. No GPU dependency or readback needed.
 use crate::{HABITS, grow, growth, num, preset_by_name};
 use bevy_math::Vec3;
@@ -13,10 +13,13 @@ pub struct Plan {
     pub wood_vertices: u32,
     pub wood_indices: u32,
     pub leaf_indices: u32,
-    /// Dispatch (workgroups, 1, 1), with four invocations per record.
+    /// Dispatch (workgroups, 1, 1), with 128 invocations per group.
     pub workgroups: u32,
     /// Conservative local-space bounds, including the origin.
     pub bounds: [Vec3; 2],
+    /// Maximum distance from the vertical axis before graph deformation.
+    /// Conservative under yaw, without combining unrelated X and Z extrema.
+    pub radial: f32,
     /// A leaf near the front (+Z) of the crown, in local metres.
     pub leaf_focus: Option<Vec3>,
 }
@@ -24,7 +27,14 @@ pub struct Plan {
 const HEADER: usize = 3;
 const BLADE: usize = 4;
 const RING: usize = 5;
-const RECORDS_PER_GROUP: u32 = 32;
+// data[1].z contains the texture bit and a bit for seeded tree shoots.
+// Grass reuses that word for a blade count, so check the mode first.
+const SHOOTS: f32 = 2.;
+const PALETTE: usize = 3;
+const SHOOT: usize = 5;
+const LEAVES_PER_OFFSET: usize = 4;
+const LEAVES_PER_WORD: usize = 4 * LEAVES_PER_OFFSET;
+const GROUP_SIZE: u32 = 128;
 const GRASS: f32 = 2.;
 const SNOW: f32 = 1.;
 const MOSS: f32 = 2.;
@@ -50,7 +60,94 @@ fn grass_curve(params: [f32; 4], blade: &[[f32; 4]]) -> (Vec3, Vec3) {
     )
 }
 
+fn shoot_len(record: &[[f32; 4]]) -> usize {
+    SHOOT + record[3][2] as usize + 1
+}
+
+// Evaluate just the centre of a leaf when inspecting the crown. The same
+// Mulberry32 stream and interpolation run in expand.wgsl for the full mesh.
+fn shoot_leaf(record: &[[f32; 4]], i: usize, droop: f32, textured: bool) -> (Vec3, Vec3, f32) {
+    let [_, count, phase, length] = record[0];
+    let [x, y, z, _] = record[1];
+    let [lo, hi, steps, lod_scale] = record[3];
+    let mut stream = grow::Random((lo as u32) | ((hi as u32) << 16));
+    stream.skip_blades(i);
+    let bud = (i as f32 + stream.next()) / count;
+    let t = 0.16 + 0.84 * (1. - (1. - bud) * (1. - 0.27 * bud));
+    let k = t.clamp(0., 1.) * steps;
+    let j = (k as usize).min(steps as usize - 1);
+    let point = |a: usize| Vec3::from_slice(&record[SHOOT + a]);
+    let base = point(j).lerp(point(j + 1), k - j as f32);
+    let d = grow::radial(phase + i as f32 * grow::GOLD)
+        + Vec3::new(x, y, z) * (0.26 + 0.33 * t)
+        + Vec3::Y * (stream.jitter() * 0.79 + 0.23 - droop);
+    let len = length * (1. + stream.jitter() * 0.29) * (1.08 - 0.17 * t * t) * lod_scale;
+    (
+        base,
+        d.normalize_or(Vec3::Y) * len,
+        len * 0.61 * if textured { 0.66 } else { 1. },
+    )
+}
+
 impl Plan {
+    fn shoots(&self) -> impl Iterator<Item = &[[f32; 4]]> {
+        let [_, count, rows, _] = self.data[0];
+        let first =
+            HEADER + 2 * rows as usize + PALETTE + (count as usize).div_ceil(LEAVES_PER_WORD);
+        let mut data = &self.data[first..self.data[2][2] as usize];
+        std::iter::from_fn(move || {
+            if data.is_empty() {
+                return None;
+            }
+            let (record, next) = data.split_at(shoot_len(data));
+            data = next;
+            Some(record)
+        })
+    }
+
+    fn shoot_focus(&self, axis: Vec3, scale: f32, effect: [f32; 4]) -> Option<Vec3> {
+        let droop = self.data[HEADER + 2 * self.data[0][2] as usize + 2][3];
+        let textured = self.data[1][2] > SHOOTS;
+        let mut best = f32::NEG_INFINITY;
+        let mut result = None;
+        let target = axis / 0.11;
+        let score = |d: Vec3| d.dot(axis) - 0.055 * d.length_squared();
+        let view = |p: Vec3| p * scale - Vec3::Y * 6.5;
+        for record in self.shoots() {
+            // The score falls quadratically with distance to target. Skip
+            // shoots whose nearest possible leaf cannot improve the score.
+            if effect[0] != UPROOTED {
+                let points = &record[SHOOT..];
+                let mut lo = Vec3::from_slice(&points[0]);
+                let mut hi = lo;
+                for point in &points[1..] {
+                    let p = Vec3::from_slice(point);
+                    lo = lo.min(p);
+                    hi = hi.max(p);
+                }
+                let pad = Vec3::splat(record[4][3]);
+                if score(target.clamp(view(lo - pad), view(hi + pad))) + 0.0001 < best {
+                    continue;
+                }
+            }
+            for i in 0..record[0][1] as usize {
+                let (base, delta, rise) = shoot_leaf(record, i, droop, textured);
+                let pos = base + delta * 0.5 + Vec3::Y * (rise * 0.25);
+                let pos = if effect[0] == UPROOTED {
+                    fallen(pos, effect)
+                } else {
+                    pos
+                };
+                let d = score(view(pos));
+                if d > best {
+                    result = Some(pos);
+                    best = d;
+                }
+            }
+        }
+        result
+    }
+
     /// Pick a centre on the outer foliage facing the camera. Supply a unit
     /// vector towards the camera and the height before viewport scaling.
     /// The result is in model metres, matching the positions in the GPU buffer.
@@ -65,6 +162,9 @@ impl Plan {
         let mut best = f32::NEG_INFINITY;
         let mut result = None;
         let effect = *self.data.last()?;
+        if mode != GRASS && self.data[1][2] >= SHOOTS {
+            return self.shoot_focus(axis, scale, effect);
+        }
         for leaf in self.data[start..start + count * BLADE].chunks_exact(BLADE) {
             let [x, y, z, _] = leaf[0];
             let [dx, dy, dz, rise] = leaf[1];
@@ -135,11 +235,15 @@ pub(super) struct Recorder {
     data: Vec<[f32; 4]>,
     rings: Vec<[f32; 4]>,
     patterns: Vec<[f32; 4]>,
+    shoots: Vec<[f32; 4]>,
+    shoot_blades: usize,
+    blade_extent: f32,
     offsets: Vec<(u8, usize, usize)>,
     wood_vertices: u32,
     wood_indices: u32,
     petals: u32,
     bounds: [Vec3; 2],
+    radial: f32,
 }
 
 impl Recorder {
@@ -165,8 +269,70 @@ impl Recorder {
         self.data.extend(rows.flatten());
     }
 
+    // Tree layout after the shared header and blade profile:
+    // palette[3], offsets[ceil(leaves/16)], shoots[], rings[], patterns[].
+    // Each selector addresses the first shoot for four consecutive blades.
+    // The bounded scan in the shader never crosses more than three shoots.
+    pub fn begin_shoots(&mut self, palette: [[f32; 4]; PALETTE], expected: usize, width: f32) {
+        // Bound each actual profile row once. Width and fold depth are
+        // perpendicular. A unit-length blade can deviate by at most 0.075
+        // times its handedness (<= 1.17) beyond its programmed curl.
+        let textured = self.data[1][2] != 0.;
+        let curl = if textured {
+            self.data[2][0].abs() + 0.09
+        } else {
+            0.
+        };
+        let rise = if textured { 0.66 * 0.61 } else { 0.61 };
+        for row in self.data[HEADER..].chunks_exact(2) {
+            let t = row[0][3];
+            let cup = self.data[1][3] * (1.4 - t) + 0.055;
+            let lateral = width * row[1][3] * (1. + cup * cup).sqrt();
+            let offset = t + curl * t * t * t + rise * t * (1. - t) + lateral;
+            self.blade_extent = self.blade_extent.max(offset);
+        }
+        self.data[1][2] += SHOOTS;
+        self.data.extend(palette);
+        self.shoots.reserve_exact((SHOOT + 5) * expected);
+    }
+    pub fn uses_shoots(&self) -> bool {
+        self.data[0][3] != GRASS && self.data[1][2] >= SHOOTS
+    }
     pub fn reserve(&mut self, blades: usize) {
-        self.data.reserve_exact(blades * BLADE);
+        if self.uses_shoots() {
+            self.data
+                .reserve_exact(blades.div_ceil(LEAVES_PER_WORD) + self.shoots.capacity());
+        } else {
+            self.data.reserve_exact(blades * BLADE);
+        }
+    }
+
+    pub fn shoot(&mut self, line: &[Vec3], count: usize, mut record: [[f32; 4]; SHOOT]) {
+        let first = self.shoot_blades;
+        let offset = self.shoots.len() as f32;
+        self.shoot_blades += count;
+        for i in first.div_ceil(LEAVES_PER_OFFSET)..self.shoot_blades.div_ceil(LEAVES_PER_OFFSET) {
+            if i % 4 == 0 {
+                self.data.push([offset; 4]);
+            } else {
+                self.data.last_mut().unwrap()[i % 4] = offset;
+            }
+        }
+        record[0][0] = first as f32;
+        let max_len = record[0][3].abs() * 1.29 * 1.08 * record[3][3];
+        let pad = (max_len * self.blade_extent).max(1e-5);
+        record[4][3] = max_len * 0.66;
+        self.shoots.extend(record);
+        // A blade's attachment lies on a chord between successive knots.
+        // Enlarge the knot bounds by maximum reach, fold and lateral width.
+        let steps = (line.len() - 1) as f32;
+        for (i, &p) in line.iter().enumerate() {
+            // A knot contributes to at most two chords. Length decreases
+            // with t², so use the start of the earlier chord.
+            let t = i.saturating_sub(1) as f32 / steps;
+            self.include(p, p, pad * (1. - (0.17 / 1.08) * t * t));
+            self.shoots.push(p.extend(0.).to_array());
+        }
     }
 
     // Tussocks need just the header, then a four-word record per blade
@@ -241,8 +407,13 @@ impl Recorder {
     }
 
     fn include(&mut self, a: Vec3, b: Vec3, pad: f32) {
-        self.bounds[0] = self.bounds[0].min(a.min(b) - Vec3::splat(pad));
-        self.bounds[1] = self.bounds[1].max(a.max(b) + Vec3::splat(pad));
+        let xz2 = |p: Vec3| p.x * p.x + p.z * p.z;
+        let lo = a.min(b);
+        let hi = a.max(b);
+        let radial2 = xz2(a).max(xz2(b));
+        self.bounds[0] = self.bounds[0].min(lo - Vec3::splat(pad));
+        self.bounds[1] = self.bounds[1].max(hi + Vec3::splat(pad));
+        self.radial = self.radial.max(radial2.sqrt() + pad);
     }
 
     pub fn blade(&mut self, base: Vec3, delta: Vec3, side: Vec3, c: Vec3, width: f32, rise: f32) {
@@ -303,7 +474,14 @@ impl Recorder {
                 blades * (2 * rows - 1) * 3 + heads * 15,
             )
         } else {
-            let leaves = ((self.data.len() - HEADER - 2 * rows as usize) / BLADE) as u32;
+            let leaves = if self.uses_shoots() {
+                self.data
+                    .reserve_exact(self.shoots.len() + self.rings.len() + self.patterns.len() + 1);
+                self.data.append(&mut self.shoots);
+                self.shoot_blades as u32
+            } else {
+                ((self.data.len() - HEADER - 2 * rows as usize) / BLADE) as u32
+            };
             let (v, i) = if self.data[0][3] != 0. {
                 (4, 6)
             } else {
@@ -331,6 +509,7 @@ impl Recorder {
         if effect[0] == UPROOTED {
             let [lo, hi] = self.bounds;
             self.bounds = [Vec3::ZERO; 2];
+            self.radial = 0.;
             for x in [lo.x, hi.x] {
                 for y in [lo.y, hi.y] {
                     self.include(
@@ -344,15 +523,18 @@ impl Recorder {
             let pad = Vec3::splat(effect[1] * if effect[0] == SNOW { 0.0031 } else { 0.0018 });
             self.bounds[0] -= pad;
             self.bounds[1] += pad;
+            self.radial += pad.x;
         }
+        let lanes = 4 * rings + leaves * if self.uses_shoots() { 1 } else { 4 };
         let mut plan = Plan {
             data: self.data,
             vertices: self.wood_vertices + leaf_vertices,
             wood_vertices: self.wood_vertices,
             wood_indices: self.wood_indices,
             leaf_indices,
-            workgroups: (rings + leaves).div_ceil(RECORDS_PER_GROUP),
+            workgroups: lanes.div_ceil(GROUP_SIZE),
             bounds: self.bounds,
+            radial: self.radial,
             leaf_focus: None,
         };
         plan.leaf_focus = plan.focus(Vec3::new(0., 0.514136, 0.857709), height);
@@ -382,9 +564,14 @@ mod tests {
         let (lo, hi) = cpu.bounds();
         assert!(plan.bounds[0].cmple(lo).all());
         assert!(plan.bounds[1].cmpge(hi).all());
+        for &[x, _, z] in wood.positions.iter().chain(&leaves.positions) {
+            assert!(x.hypot(z) <= plan.radial);
+        }
         assert_eq!(plan.leaf_focus.is_some(), !leaves.positions.is_empty());
         let [rings, count, rows, mode] = plan.data[0];
-        assert_eq!(plan.workgroups, ((rings + count) as u32).div_ceil(32));
+        let seeded = mode != GRASS && plan.data[1][2] >= SHOOTS;
+        let lanes = 4 * rings as u32 + count as u32 * if seeded { 1 } else { 4 };
+        assert_eq!(plan.workgroups, lanes.div_ceil(128));
         if mode == GRASS {
             let blades = plan.data[1][2] as usize;
             for i in 0..blades {
@@ -414,6 +601,25 @@ mod tests {
                 let point = Vec3::new(x, y, z) + outward * radius * relief;
                 assert_eq!(point.to_array(), wood.positions[vertex as usize + j]);
             }
+        }
+        if seeded {
+            let mut blade = 0;
+            let droop = plan.data[HEADER + 2 * rows as usize + 2][3];
+            let textured = plan.data[1][2] > SHOOTS;
+            for record in plan.shoots() {
+                let n = record[0][1] as usize;
+                assert_eq!(record[0][0] as usize, blade);
+                for i in 0..n {
+                    let (base, _, _) = shoot_leaf(record, i, droop, textured);
+                    assert_eq!(
+                        base.to_array(),
+                        leaves.positions[blade * 3 * rows as usize + 1]
+                    );
+                    blade += 1;
+                }
+            }
+            assert_eq!(blade, count as usize);
+            return plan;
         }
         // The petiole or flower origin is an exact knot in each mesh. This
         // catches any drift in RNG consumption, petal offsets or leaf order.
@@ -466,6 +672,45 @@ mod tests {
                 let plan = check(&p, lod);
                 assert_eq!(plan.data, build(&p, lod).unwrap().data);
             }
+        }
+    }
+
+    #[test]
+    fn seeded_shoot_lookups_cover_sparse_and_dense_crowns() {
+        for density in [0.04, 0.25, 1.33, 4.] {
+            let p = resolve(json!({"species":"English Oak", "branches":5, "forks":3,
+                "density":density, "seed":4294967295u32, "leafWidth":1.5, "leafFold":0.5,
+                "leafCurl":-0.5, "branchSketch":{"branches":[{"points":[[0.3,0.25,0.1]],"shoots":3}]}})).unwrap();
+            let plan = check(&p, 1);
+            let [_, count, rows, _] = plan.data[0];
+            let table = HEADER + 2 * rows as usize + PALETTE;
+            let first = table + (count as usize).div_ceil(LEAVES_PER_WORD);
+            let mut best = f32::NEG_INFINITY;
+            let mut expected = None;
+            let height = num(&p, "height", 10.);
+            let axis = Vec3::new(0.6, 0., -0.8);
+            for i in 0..count as usize {
+                let group = i / LEAVES_PER_OFFSET;
+                let offset = plan.data[table + group / 4][group % 4] as usize;
+                let mut record = &plan.data[first + offset..];
+                for _ in 1..LEAVES_PER_OFFSET {
+                    if i < (record[0][0] + record[0][1]) as usize {
+                        break;
+                    }
+                    record = &record[shoot_len(record)..];
+                }
+                let local = i - record[0][0] as usize;
+                assert!(local < record[0][1] as usize);
+                let (base, delta, rise) = shoot_leaf(record, local, plan.data[table - 1][3], true);
+                let pos = base + delta * 0.5 + Vec3::Y * (rise * 0.25);
+                let d = pos * (10. / height) - Vec3::Y * 6.5;
+                let score = d.dot(axis) - 0.055 * d.length_squared();
+                if score > best {
+                    best = score;
+                    expected = Some(pos);
+                }
+            }
+            assert_eq!(expected, plan.focus(axis, height));
         }
     }
 

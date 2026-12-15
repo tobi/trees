@@ -1,5 +1,5 @@
 // Layout matches treegen_core::plan::Recorder. Four adjacent lanes own a
-// ring or leaf. Offsets are exclusive prefix sums, so no atomics are needed.
+// ring or explicit blade. Seeded blades use a single lane. Offsets are exclusive prefix sums, so no atomics are needed.
 struct Vertex {
     x: f32, y: f32, z: f32,
     color: u32,
@@ -128,14 +128,80 @@ fn small_leaf(lane: u32, v: u32, i: u32, base: vec3<f32>, tip: vec4<f32>,
     }
 }
 
-fn leaf(id: u32, lane: u32) {
+// Mulberry32 changes state only by addition. Compute a leaf's six random
+// draws by jumping directly to its offset in the original CPU stream.
+fn variate(state:u32, draw:u32) -> f32 {
+    var t = state + 0x6d2b79f5u * draw;
+    t = (t ^ (t >> 15u)) * (t | 1u);
+    t ^= t + ((t ^ (t >> 7u)) * (t | 61u));
+    return f32(t ^ (t >> 14u)) * (1. / 4294967296.);
+}
+
+struct Blade {
+    start:vec4<f32>, delta:vec4<f32>, side:vec4<f32>, tint:vec4<f32>
+}
+
+fn leaf_pose(id:u32, rows:u32, seeded:bool, textured:bool) -> Blade {
+    let palette = 3u + rows * 2u;
+    if !seeded {
+        let off = palette + id * 4u;
+        return Blade(data[off], data[off+1u], data[off+2u], data[off+3u]);
+    }
+    let summer = data[palette];
+    let tips = data[palette+1u];
+    let orange = data[palette+2u];
+    let selectors = palette + 3u;
+    let first = selectors + (u32(data[0].y) + 15u)/16u;
+    var off = first + u32(data[selectors + id/16u][(id/4u)%4u]);
+    // Each offset points to the shoot containing this quartet's first
+    // leaf. A quartet of four single-leaf shoots crosses three boundaries.
+    for(var jump=0u; jump<3u; jump++) {
+        let range=data[off].xy;
+        if id<u32(range.x+range.y) {break;}
+        off+=6u+u32(data[off+3u].z);
+    }
+    let info=data[off];
+    let axis=data[off+1u];
+    let light=data[off+2u];
+    let seed=data[off+3u];
+    let tone=data[off+4u];
+    let i=id-u32(info.x);
+    let state=(u32(seed.x) | (u32(seed.y)<<16u)) + 0x6d2b79f5u*(i*6u);
+    let bud=(f32(i)+variate(state,1u))/info.y;
+    let t=0.16+0.84*(1.-(1.-bud)*(1.-0.27*bud));
+    let k=clamp(t,0.,1.)*seed.z;
+    let j=min(u32(k),u32(seed.z)-1u);
+    let base=mix(data[off+5u+j].xyz,data[off+6u+j].xyz,k-f32(j));
+    let angle=info.z+f32(i)*2.3999631;
+    let d=vec3(cos(angle),0.,sin(angle)) + axis.xyz*(0.26+0.33*t)
+        + UP*((2.*variate(state,2u)-1.)*0.79+0.23-orange.w);
+    let len=info.w*(1.+(2.*variate(state,3u)-1.)*0.29)*(1.08-0.17*t*t)*seed.w;
+    let age=variate(state,4u);
+    let variation=2.*variate(state,5u)-1.;
+    let youth=saturate((age*age*0.60+t*t*0.25)*tone.y*tone.x);
+    let autumn=summer.w+tone.z*(age+light.w-1.);
+    let c=mix(mix(summer.xyz,tips.xyz,youth),orange.xyz,autumn)
+        * light.xyz*(0.81+0.24*t+tips.w*variation*0.35);
+    let delta=unit(d,UP)*len;
+    let dir=unit(delta,UP);
+    let side=unit(cross(dir,UP),vec3(1.,0.,0.));
+    let half_angle=(2.*variate(state,6u)-1.)*0.375;
+    let q=sin(half_angle)*dir;
+    let w=cos(half_angle);
+    let rolled=side*(w*w-dot(q,q))+q*(dot(side,q)*2.)+cross(q,side)*(2.*w);
+    return Blade(vec4(base,len*axis.w), vec4(delta,len*0.61*select(1.,0.66,textured)),
+                vec4(rolled,0.),vec4(max(c,vec3(0.)),0.));
+}
+
+fn leaf(id: u32, lane: u32, seeded:bool) {
     let rows = u32(data[0].z);
     let fan = data[0].w != 0.;
-    let off = 3u + rows * 2u + id * 4u;
-    let start = data[off];
-    let delta = data[off + 1u];
-    let side = data[off + 2u];
-    let tint = data[off + 3u];
+    let textured=(u32(data[1].z)&1u)!=0u;
+    let pose=leaf_pose(id,rows,seeded,textured);
+    let start=pose.start;
+    let delta=pose.delta;
+    let side=pose.side;
+    let tint=pose.tint;
     // Petals can occur between ordinary leaves, so retain their original
     // order using the number of preceding petals in this record.
     let petals = u32(side.w);
@@ -149,9 +215,9 @@ fn leaf(id: u32, lane: u32) {
     let normal = unit(cross(side.xyz, dir), UP);
     let len = max(length(delta.xyz), 1e-5);
     let hand = side.y * 0.9 + dir.x * 0.27;
-    let roll = select(0., data[2].y + 0.39 * hand, data[1].z != 0.);
-    let arc = select(0., len * (data[2].x + 0.075 * hand), data[1].z != 0.);
-    for (var row = lane; row < rows; row += 4u) {
+    let roll = select(0., data[2].y + 0.39 * hand, textured);
+    let arc = select(0., len * (data[2].x + 0.075 * hand), textured);
+    for (var row = lane; row < rows; row += select(4u, 1u, seeded)) {
         let margin = data[3u + row * 2u];
         let vein = data[4u + row * 2u];
         let t = margin.w;
@@ -250,11 +316,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rings = u32(data[0].x);
     if (id < rings) {
         ring(id, lane);
-    } else if (id - rings < u32(data[0].y)) {
-        if (data[0].w == 2.) {
-            grass(id, lane);
-        } else {
-            leaf(id - rings, lane);
-        }
+    } else if (data[0].w == 2.) {
+        if (id < u32(data[0].y)) { grass(id, lane); }
+    } else {
+        let seeded=data[1].z>=2.;
+        let blade=select(id-rings, gid.x-4u*rings, seeded);
+        if (blade < u32(data[0].y)) {leaf(blade,select(lane,0u,seeded),seeded);}
     }
 }

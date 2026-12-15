@@ -1,0 +1,88 @@
+{
+  "backend": "gpu",
+  "camera": {
+    "distance_metres": 11.5,
+    "end_eye": [
+      11.495598793029785,
+      1.3200000524520874,
+      239.7245330810547
+    ],
+    "end_target": [
+      29.42577362060547,
+      1.3200000524520874,
+      238.1892547607422
+    ],
+    "eye": [
+      0.0,
+      1.3200000524520874,
+      240.0
+    ],
+    "look_ahead_metres": 18.0,
+    "path": "arc",
+    "radius_metres": 240.0,
+    "step_metres": 0.5,
+    "target": [
+      17.983129501342773,
+      1.3200000524520874,
+      239.3253173828125
+    ]
+  },
+  "fps": 1.2109672873867379,
+  "frame_intervals_ms": [
+    496.591949,
+    542.346601,
+    555.170157,
+    521.6622610000001,
+    503.31061,
+    518.954719,
+    549.6634270000001,
+    538.9787590000001,
+    564.336202,
+    661.873818,
+    602.723748,
+    575.800522,
+    640.26135,
+    1013.3526289999999,
+    1038.68939,
+    890.6625190000001,
+    1005.969096,
+    1362.361927,
+    1189.294139,
+    1053.752487,
+    1155.797677,
+    1379.302675,
+    1162.6403839999998,
+    1295.3702759999999
+  ],
+  "frames": 24,
+  "gpu_build_ms": 312.8584289550781,
+  "gpu_camera_graph_ms": 762.0706430454546,
+  "gpu_culling_ms": 3.078263590909091,
+  "gpu_culling_samples": 22,
+  "gpu_drawing_ms": 526.3455139545454,
+  "gpu_drawing_samples": 22,
+  "gpu_samples": 22,
+  "gpu_shadow_ms": 75.04603981818182,
+  "gpu_shadow_samples": 22,
+  "gpu_vegetation_ms": 605.3899148181819,
+  "gpu_vegetation_samples": 22,
+  "height": 900,
+  "mean_frame_ms": 825.7861384166666,
+  "p95_ms": 1362.361927,
+  "present_mode": "Fifo",
+  "renderer": {
+    "arch": "x86_64",
+    "backend": "Vulkan",
+    "debug_assertions": true,
+    "device_type": "Cpu",
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 25.0.7-2+deb13u1 (LLVM 19.1.7)",
+    "name": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "os": "linux"
+  },
+  "requested_warmup_frames": 28,
+  "schema": "treegen-trackside-v1",
+  "scope": "Real frame intervals include the scene, HUD and display waits. P95 uses nearest rank. Camera GPU time includes shadows, vegetation and HUD. Vegetation GPU time includes culling and LOD selection, canopy shadows and indirect draws. It excludes initial mesh generation and legacy mesh passes. Each subpass mean includes only fresh timestamps from the same camera and vegetation batch. Missing means are null. Camera motion follows the sample index independently of wall time.",
+  "warmup_frames": 28,
+  "width": 1440
+}

@@ -108,3 +108,6 @@ button:disabled{cursor:default;opacity:.44}
   #controls{padding:1rem}
   .field,.exports,.foot{margin-top:.65rem}
 }
+
+#frame-report{position:absolute;bottom:max(1.125rem,env(safe-area-inset-bottom));right:1.125rem;padding:.75rem 1rem;background:#11231fdb;color:white;border-radius:.625rem;font-size:.9375rem;text-decoration:none}
+#frame-report:is(:hover,:focus-visible){background:#136448;text-decoration:underline}
