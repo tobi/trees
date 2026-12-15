@@ -1,0 +1,12 @@
+[package]
+name = "treegen_impostor"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Windowless orthographic ring impostors for TreeGen models"
+
+[dependencies]
+treegen_core = { path = "../treegen_core" }
+bevy_math = { version = "0.17.3", default-features = false, features = ["std"] }
+serde_json = "1"
+png = "0.18"

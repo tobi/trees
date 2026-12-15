@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>TreeGen Studio · Botanical editor</title>
+<meta name="theme-color" content="#f6f8f5">
+<meta name="description" content="Grow, style and export procedural trees in a Rust and Bevy editor. Explore 1,444 species and scenery presets in your browser.">
+<link rel="icon" href="./leaf.svg">
+<link rel="stylesheet" href="./web.css">
+<script type="module" src="./app.js"></script>
+</head>
+<body>
+<main id="editor"><canvas id="treegen" tabindex="0" aria-label="TreeGen 3D plant editor. Press Control F to search and F to fit the view."></canvas></main>
+<main id="compact" hidden>
+  <header>
+    <div class="brand"><img width="32" height="32" src="./leaf.svg" alt=""><b>TreeGen</b> Studio</div>
+    <a href="?mode=editor" id="full">Full editor</a>
+  </header>
+  <div class="split">
+    <section id="scene" aria-label="Plant preview">
+      <canvas id="view" width="640" height="640" tabindex="0" aria-label="Plant preview. Drag or use arrow keys to rotate. Plus and minus to zoom. F to fit."></canvas>
+      <div class="caption">
+        <div class="identity"><h1 id="name"></h1><i id="latin"></i></div>
+        <div class="zoom" role="group" aria-label="Camera controls">
+          <button id="minus" title="Zoom out (−)" aria-label="Zoom out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+          </button>
+          <button id="fit" title="Reset camera (F)" aria-label="Fit plant in view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <button id="plus" title="Zoom in (+)" aria-label="Zoom in">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+    <section id="controls" aria-labelledby="panel-title">
+      <div class="topline"><h2 id="panel-title">Plant viewer</h2><span id="stats"></span></div>
+      <p id="why"></p>
+      <div class="field">
+        <label for="species">Species</label>
+        <button id="species" aria-haspopup="dialog" aria-controls="picker">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <span id="species-name"></span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
+      <div class="formrow">
+        <div class="field">
+          <label for="seed">Seed</label>
+          <div class="seedbox">
+            <input type="number" inputmode="numeric" id="seed" min="0" max="4294967295" value="334" step="1">
+            <button id="random" title="Shuffle seed" aria-label="Shuffle seed">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 8h.1m7.9 0h.1M12 12h.1M8 16h.1m7.9 0h.1" stroke-width="3"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="level">Detail</label>
+          <select id="level"><option value="1">Balanced</option><option value="2">Low</option><option value="0">Fine</option></select>
+        </div>
+      </div>
+      <div class="formrow" id="growth">
+        <div class="field">
+          <label for="age">Age in years</label>
+          <input type="number" id="age" min="0" max="500" step="1" placeholder="Adult" inputmode="numeric">
+        </div>
+        <div class="field">
+          <label for="site">Growing site</label>
+          <select id="site">
+            <option value="default">Default</option>
+            <option value="ridge">Exposed ridge</option>
+            <option value="loam">Open loam</option>
+            <option value="valley">Sheltered valley</option>
+            <option value="slope">Sandy slope</option>
+            <option value="peat">Peat bog</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <div class="topline"><label for="style">Shader</label><a href="?mode=editor&amp;view=shader" id="graph">Node graph</a></div>
+        <select id="style"><option value="">Original</option></select>
+      </div>
+      <div class="exports">
+        <button id="save" aria-label="Save JSON recipe" title="Save recipe">JSON</button>
+        <button id="png" aria-label="Download transparent PNG" title="Transparent PNG of this view">PNG</button>
+        <button class="primary" id="glb">Export GLB</button>
+      </div>
+      <div class="foot"><span>Drag to rotate</span><a href="TreeGen-Rust.zip" download>Rust source</a></div>
+    </section>
+  </div>
+  <dialog id="picker" aria-labelledby="picker-title">
+    <div class="topline">
+      <h2 id="picker-title">Choose species</h2>
+      <button id="close-picker" aria-label="Close species search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+    </div>
+    <input id="query" type="search" autofocus placeholder="Search by name or type" aria-label="Search species by name or type" autocomplete="off" spellcheck="false" enterkeyhint="search">
+    <div id="results" role="group" aria-label="Matching species"></div>
+    <div class="pager">
+      <button id="previous" aria-label="Previous results">Previous</button>
+      <span id="range" role="status"></span>
+      <button id="next" aria-label="Next results">Next</button>
+    </div>
+  </dialog>
+</main>
+<section id="loading" aria-live="polite">
+<div class="brand"><img width="38" height="38" src="./leaf.svg" alt=""><b>TreeGen</b> Studio</div>
+<progress id="progress" max="100" value="0" aria-label="Loading editor"></progress>
+<p id="state">Loading botanical editor…</p>
+<a id="quick" href="?mode=compact" hidden>Open lightweight viewer</a>
+<div id="recovery" hidden><a id="recover" href="?mode=compact">Plant viewer</a> · <a href="TreeGen-Rust.zip" download>Download source</a></div>
+</section>
+<noscript>Enable JavaScript and WebAssembly to use TreeGen Studio.</noscript>
+</body>
+</html>

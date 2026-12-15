@@ -1,0 +1,2616 @@
+{
+  "anime": {
+    "version": 1,
+    "name": "Anime canopy",
+    "leaf": [
+      {
+        "id": "steps",
+        "type": "cel",
+        "inputs": {},
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#e1f5eb",
+          "midtones": "#fffff4",
+          "lights": "#fffffd",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "edge",
+        "type": "edge",
+        "inputs": {},
+        "params": {
+          "pixels": 1
+        }
+      },
+      {
+        "id": "line",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#83adc2"
+        }
+      },
+      {
+        "id": "ink",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "line",
+          "mask": "edge"
+        },
+        "params": {
+          "amount": 0.35
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.95
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.12
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "ink",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "steps": 4
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#41254a",
+          "midtones": "#b16b65",
+          "lights": "#ffdfa2",
+          "midpoint": 0.46
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.91
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.05
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "paint",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "clusters",
+        "type": "canopy",
+        "inputs": {},
+        "params": {
+          "radius": 0.055,
+          "shade": 0.67,
+          "azimuth": -49,
+          "elevation": 57,
+          "grouping": 0.96
+        }
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "clusters"
+        },
+        "params": {
+          "steps": 3
+        },
+        "label": "Leaf bands"
+      },
+      {
+        "id": "canopy",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#17375a",
+          "midtones": "#35a16c",
+          "lights": "#e2f579",
+          "midpoint": 0.49
+        },
+        "label": "Foliage palette"
+      },
+      {
+        "id": "sun",
+        "type": "light",
+        "inputs": {},
+        "params": {
+          "azimuth": -55,
+          "elevation": 43
+        }
+      },
+      {
+        "id": "woodTone",
+        "type": "bands",
+        "inputs": {
+          "x": "sun"
+        },
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "bark",
+        "type": "ramp",
+        "inputs": {
+          "x": "woodTone"
+        },
+        "params": {
+          "shadows": "#67558a",
+          "midtones": "#cd8297",
+          "lights": "#ffe298",
+          "midpoint": 0.5
+        },
+        "label": "Bark palette"
+      },
+      {
+        "id": "leaf",
+        "type": "foliage",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "pigment",
+        "type": "mix",
+        "inputs": {
+          "a": "bark",
+          "b": "canopy",
+          "mask": "leaf"
+        },
+        "params": {}
+      },
+      {
+        "id": "colour",
+        "type": "linear",
+        "inputs": {
+          "color": "pigment"
+        },
+        "params": {}
+      },
+      {
+        "id": "blade",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.96
+        },
+        "label": "Leaf scale"
+      },
+      {
+        "id": "width",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.12
+        },
+        "label": "Spread"
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "colour",
+          "spread": "width",
+          "blade": "blade"
+        },
+        "params": {}
+      }
+    ],
+    "output": {
+      "unlit": true
+    }
+  },
+  "realism": {
+    "version": 1,
+    "name": "Woodland daylight",
+    "leaf": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "pigment",
+        "type": "grade",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {
+          "saturation": 0.87,
+          "contrast": 1.04,
+          "brightness": 0.066
+        },
+        "label": "Leaf pigment"
+      },
+      {
+        "id": "grain",
+        "type": "grain",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "veins",
+        "type": "range",
+        "inputs": {
+          "x": "grain"
+        },
+        "params": {
+          "low": 0.05,
+          "high": 0.48
+        },
+        "label": "Raised veins"
+      },
+      {
+        "id": "rough",
+        "type": "roughness",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "cuticle",
+        "type": "scale",
+        "inputs": {
+          "x": "rough"
+        },
+        "params": {
+          "scale": 0.62,
+          "bias": 0.2
+        },
+        "label": "Leaf wax"
+      },
+      {
+        "id": "ridge",
+        "type": "scale",
+        "inputs": {
+          "x": "veins"
+        },
+        "params": {
+          "scale": 0.13,
+          "bias": 0
+        }
+      },
+      {
+        "id": "finish",
+        "type": "add",
+        "inputs": {
+          "a": "cuticle",
+          "b": "ridge"
+        },
+        "params": {}
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.84
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "pigment",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "grade",
+        "type": "grade",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {
+          "saturation": 0.82,
+          "contrast": 1.08,
+          "brightness": 0.04
+        },
+        "label": "Bark pigment"
+      },
+      {
+        "id": "grain",
+        "type": "grain",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "plates",
+        "type": "range",
+        "inputs": {
+          "x": "grain"
+        },
+        "params": {
+          "low": 0.18,
+          "high": 0.74
+        },
+        "label": "Bark ridges"
+      },
+      {
+        "id": "weather",
+        "type": "ramp",
+        "inputs": {
+          "x": "plates"
+        },
+        "params": {
+          "shadows": "#aba296",
+          "midtones": "#f2f2eb",
+          "lights": "#ffffff",
+          "midpoint": 0.4
+        },
+        "label": "Crevice tint"
+      },
+      {
+        "id": "tone",
+        "type": "multiplyColor",
+        "inputs": {
+          "a": "grade",
+          "b": "weather"
+        },
+        "params": {}
+      },
+      {
+        "id": "occlusion",
+        "type": "occlusion",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "cavity",
+        "type": "scale",
+        "inputs": {
+          "x": "plates"
+        },
+        "params": {
+          "scale": 0.32,
+          "bias": 0.68
+        },
+        "label": "Crevice depth"
+      },
+      {
+        "id": "ambient",
+        "type": "multiply",
+        "inputs": {
+          "a": "occlusion",
+          "b": "cavity"
+        },
+        "params": {}
+      },
+      {
+        "id": "rough",
+        "type": "roughness",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "pores",
+        "type": "scale",
+        "inputs": {
+          "x": "plates"
+        },
+        "params": {
+          "scale": -0.12,
+          "bias": 0.08
+        }
+      },
+      {
+        "id": "finish",
+        "type": "add",
+        "inputs": {
+          "a": "rough",
+          "b": "pores"
+        },
+        "params": {}
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.34
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "tone",
+          "ao": "ambient",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "sky",
+        "type": "sky",
+        "inputs": {},
+        "params": {
+          "radius": 0.023,
+          "density": 0.23,
+          "grouping": 0.42
+        }
+      },
+      {
+        "id": "exposure",
+        "type": "range",
+        "inputs": {
+          "x": "sky"
+        },
+        "params": {
+          "low": 0.03,
+          "high": 0.78
+        },
+        "label": "Sky contrast"
+      },
+      {
+        "id": "canopy",
+        "type": "ramp",
+        "inputs": {
+          "x": "exposure"
+        },
+        "params": {
+          "shadows": "#436577",
+          "midtones": "#b6e9ed",
+          "lights": "#fffdc2",
+          "midpoint": 0.46
+        },
+        "label": "Leaf light"
+      },
+      {
+        "id": "bark",
+        "type": "ramp",
+        "inputs": {
+          "x": "exposure"
+        },
+        "params": {
+          "shadows": "#858f98",
+          "midtones": "#dedbd5",
+          "lights": "#fff4db",
+          "midpoint": 0.44
+        },
+        "label": "Wood light"
+      },
+      {
+        "id": "leaf",
+        "type": "foliage",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "balance",
+        "type": "mix",
+        "inputs": {
+          "a": "bark",
+          "b": "canopy",
+          "mask": "leaf"
+        },
+        "params": {}
+      },
+      {
+        "id": "energy",
+        "type": "linear",
+        "inputs": {
+          "color": "balance"
+        },
+        "params": {}
+      },
+      {
+        "id": "original",
+        "type": "tint",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tint",
+        "type": "mix",
+        "inputs": {
+          "a": "original",
+          "b": "energy"
+        },
+        "params": {
+          "amount": 0.84
+        },
+        "label": "Ambient shading"
+      },
+      {
+        "id": "height",
+        "type": "height",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "blade",
+        "type": "scale",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "scale": -0.25,
+          "bias": 1.36
+        },
+        "label": "Leaf scale"
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "tint",
+          "blade": "blade"
+        },
+        "params": {}
+      }
+    ]
+  },
+  "sakura": {
+    "version": 1,
+    "name": "Cherry blossom",
+    "leaf": [
+      {
+        "id": "steps",
+        "type": "cel",
+        "inputs": {},
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#eac2d5",
+          "midtones": "#fff4ed",
+          "lights": "#fffef1",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "edge",
+        "type": "edge",
+        "inputs": {},
+        "params": {
+          "pixels": 1
+        }
+      },
+      {
+        "id": "line",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#c65b96"
+        }
+      },
+      {
+        "id": "ink",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "line",
+          "mask": "edge"
+        },
+        "params": {
+          "amount": 0.35
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.95
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.12
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "ink",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "steps": 4
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#311b40",
+          "midtones": "#815779",
+          "lights": "#d38d77",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.91
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.3
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "paint",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "clusters",
+        "type": "canopy",
+        "inputs": {},
+        "params": {
+          "radius": 0.054,
+          "shade": 0.5,
+          "azimuth": -56,
+          "elevation": 48,
+          "grouping": 0.9
+        }
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "clusters"
+        },
+        "params": {
+          "steps": 4
+        },
+        "label": "Leaf bands"
+      },
+      {
+        "id": "canopy",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#332452",
+          "midtones": "#f885ae",
+          "lights": "#fff2e4",
+          "midpoint": 0.49
+        },
+        "label": "Foliage palette"
+      },
+      {
+        "id": "sun",
+        "type": "light",
+        "inputs": {},
+        "params": {
+          "azimuth": -55,
+          "elevation": 43
+        }
+      },
+      {
+        "id": "woodTone",
+        "type": "bands",
+        "inputs": {
+          "x": "sun"
+        },
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "bark",
+        "type": "ramp",
+        "inputs": {
+          "x": "woodTone"
+        },
+        "params": {
+          "shadows": "#67558a",
+          "midtones": "#cd8297",
+          "lights": "#ffe298",
+          "midpoint": 0.5
+        },
+        "label": "Bark palette"
+      },
+      {
+        "id": "leaf",
+        "type": "foliage",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "pigment",
+        "type": "mix",
+        "inputs": {
+          "a": "bark",
+          "b": "canopy",
+          "mask": "leaf"
+        },
+        "params": {}
+      },
+      {
+        "id": "colour",
+        "type": "linear",
+        "inputs": {
+          "color": "pigment"
+        },
+        "params": {}
+      },
+      {
+        "id": "blade",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.97
+        },
+        "label": "Leaf scale"
+      },
+      {
+        "id": "width",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.33
+        },
+        "label": "Spread"
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "colour",
+          "spread": "width",
+          "blade": "blade"
+        },
+        "params": {}
+      }
+    ],
+    "output": {
+      "unlit": true
+    }
+  },
+  "woodcut": {
+    "version": 1,
+    "name": "Two-tone woodcut",
+    "leaf": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "steps": 4
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#111e31",
+          "midtones": "#85918d",
+          "lights": "#fff7df",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "dark",
+        "type": "invert",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {}
+      },
+      {
+        "id": "stroke",
+        "type": "lines",
+        "inputs": {},
+        "params": {
+          "across": 24,
+          "along": 38,
+          "width": 0.19
+        }
+      },
+      {
+        "id": "marks",
+        "type": "multiply",
+        "inputs": {
+          "a": "stroke",
+          "b": "dark"
+        },
+        "params": {}
+      },
+      {
+        "id": "ink",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#111e31"
+        }
+      },
+      {
+        "id": "paper",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "ink",
+          "mask": "marks"
+        },
+        "params": {}
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "paper",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "steps": 4
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#111e31",
+          "midtones": "#85918d",
+          "lights": "#fff7df",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "dark",
+        "type": "invert",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {}
+      },
+      {
+        "id": "stroke",
+        "type": "lines",
+        "inputs": {},
+        "params": {
+          "across": 55,
+          "along": -7,
+          "width": 0.19
+        }
+      },
+      {
+        "id": "marks",
+        "type": "multiply",
+        "inputs": {
+          "a": "stroke",
+          "b": "dark"
+        },
+        "params": {}
+      },
+      {
+        "id": "ink",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#111e31"
+        }
+      },
+      {
+        "id": "paper",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "ink",
+          "mask": "marks"
+        },
+        "params": {}
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "paper",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "sun",
+        "type": "light",
+        "inputs": {},
+        "params": {
+          "azimuth": 32,
+          "elevation": 52
+        }
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "sun"
+        },
+        "params": {
+          "steps": 2
+        }
+      },
+      {
+        "id": "shade",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#797d84",
+          "midtones": "#dadcdc",
+          "lights": "#ffffff",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "shade"
+        },
+        "params": {}
+      }
+    ]
+  },
+  "aurora": {
+    "version": 1,
+    "name": "Polar night",
+    "leaf": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "shadows": "#250753",
+          "midtones": "#1ecde1",
+          "lights": "#bcffda",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "flecks",
+        "type": "noise",
+        "inputs": {},
+        "params": {
+          "frequency": 16
+        }
+      },
+      {
+        "id": "mask",
+        "type": "range",
+        "inputs": {
+          "x": "flecks"
+        },
+        "params": {
+          "low": 0.48,
+          "high": 0.73
+        }
+      },
+      {
+        "id": "dust",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#f3ffa0"
+        }
+      },
+      {
+        "id": "coat",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "dust",
+          "mask": "mask"
+        },
+        "params": {
+          "amount": 0.84
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.46
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.35
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "coat",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "steps": 6
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#090d29",
+          "midtones": "#362695",
+          "lights": "#80dfff",
+          "midpoint": 0.43
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.91
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.4
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "paint",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "height",
+        "type": "height",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "crown",
+        "type": "power",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "power": 1.6
+        }
+      },
+      {
+        "id": "arc",
+        "type": "scale",
+        "inputs": {
+          "x": "crown"
+        },
+        "params": {
+          "scale": -0.07,
+          "bias": 0
+        }
+      },
+      {
+        "id": "width",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": -0.28
+        },
+        "label": "Spread"
+      },
+      {
+        "id": "turn",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.28
+        },
+        "label": "Twist"
+      },
+      {
+        "id": "sky",
+        "type": "ramp",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "shadows": "#951cff",
+          "midtones": "#008adc",
+          "lights": "#aaffe4",
+          "midpoint": 0.62
+        }
+      },
+      {
+        "id": "leaf",
+        "type": "foliage",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "white",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#ffffff"
+        }
+      },
+      {
+        "id": "glaze",
+        "type": "mix",
+        "inputs": {
+          "a": "white",
+          "b": "sky",
+          "mask": "leaf"
+        },
+        "params": {
+          "amount": 0.88
+        }
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "glaze",
+          "bend": "arc",
+          "spread": "width",
+          "twist": "turn"
+        },
+        "params": {}
+      }
+    ]
+  },
+  "ember": {
+    "version": 1,
+    "name": "Ember crown",
+    "leaf": [
+      {
+        "id": "steps",
+        "type": "cel",
+        "inputs": {},
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#fdb77c",
+          "midtones": "#fffadd",
+          "lights": "#fffbff",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "edge",
+        "type": "edge",
+        "inputs": {},
+        "params": {
+          "pixels": 1
+        }
+      },
+      {
+        "id": "line",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#b24c18"
+        }
+      },
+      {
+        "id": "ink",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "line",
+          "mask": "edge"
+        },
+        "params": {
+          "amount": 0.35
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.95
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.12
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "ink",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "shadows": "#321727",
+          "midtones": "#714442",
+          "lights": "#b04730",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "flecks",
+        "type": "noise",
+        "inputs": {},
+        "params": {
+          "frequency": 8
+        }
+      },
+      {
+        "id": "mask",
+        "type": "range",
+        "inputs": {
+          "x": "flecks"
+        },
+        "params": {
+          "low": 0.48,
+          "high": 0.73
+        }
+      },
+      {
+        "id": "dust",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#ff661d"
+        }
+      },
+      {
+        "id": "coat",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "dust",
+          "mask": "mask"
+        },
+        "params": {
+          "amount": 0.6
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.46
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.35
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "coat",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "clusters",
+        "type": "canopy",
+        "inputs": {},
+        "params": {
+          "radius": 0.076,
+          "shade": 0.6,
+          "azimuth": -56,
+          "elevation": 48,
+          "grouping": 0.96
+        }
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "clusters"
+        },
+        "params": {
+          "steps": 5
+        },
+        "label": "Leaf bands"
+      },
+      {
+        "id": "canopy",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#5b1434",
+          "midtones": "#fc4f16",
+          "lights": "#ffed8a",
+          "midpoint": 0.49
+        },
+        "label": "Foliage palette"
+      },
+      {
+        "id": "sun",
+        "type": "light",
+        "inputs": {},
+        "params": {
+          "azimuth": -55,
+          "elevation": 43
+        }
+      },
+      {
+        "id": "woodTone",
+        "type": "bands",
+        "inputs": {
+          "x": "sun"
+        },
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "bark",
+        "type": "ramp",
+        "inputs": {
+          "x": "woodTone"
+        },
+        "params": {
+          "shadows": "#67558a",
+          "midtones": "#cd8297",
+          "lights": "#ffe298",
+          "midpoint": 0.5
+        },
+        "label": "Bark palette"
+      },
+      {
+        "id": "leaf",
+        "type": "foliage",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "pigment",
+        "type": "mix",
+        "inputs": {
+          "a": "bark",
+          "b": "canopy",
+          "mask": "leaf"
+        },
+        "params": {}
+      },
+      {
+        "id": "colour",
+        "type": "linear",
+        "inputs": {
+          "color": "pigment"
+        },
+        "params": {}
+      },
+      {
+        "id": "blade",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.83
+        },
+        "label": "Leaf scale"
+      },
+      {
+        "id": "height",
+        "type": "height",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "cone",
+        "type": "range",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "low": 0.3,
+          "high": 0.9
+        }
+      },
+      {
+        "id": "width",
+        "type": "scale",
+        "inputs": {
+          "x": "cone"
+        },
+        "params": {
+          "scale": -0.56,
+          "bias": 0
+        }
+      },
+      {
+        "id": "curl",
+        "type": "wave",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "cycles": 1.25
+        }
+      },
+      {
+        "id": "turn",
+        "type": "scale",
+        "inputs": {
+          "x": "curl"
+        },
+        "params": {
+          "scale": 0.11,
+          "bias": 0
+        }
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "colour",
+          "blade": "blade",
+          "spread": "width",
+          "twist": "turn"
+        },
+        "params": {}
+      }
+    ],
+    "output": {
+      "unlit": true
+    }
+  },
+  "copper": {
+    "version": 1,
+    "name": "Patinated copper",
+    "leaf": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "shadows": "#113435",
+          "midtones": "#2ab398",
+          "lights": "#85fff5",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "flecks",
+        "type": "noise",
+        "inputs": {},
+        "params": {
+          "frequency": 9
+        }
+      },
+      {
+        "id": "mask",
+        "type": "range",
+        "inputs": {
+          "x": "flecks"
+        },
+        "params": {
+          "low": 0.48,
+          "high": 0.73
+        }
+      },
+      {
+        "id": "dust",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#ffaa5d"
+        }
+      },
+      {
+        "id": "coat",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "dust",
+          "mask": "mask"
+        },
+        "params": {
+          "amount": 0.96
+        }
+      },
+      {
+        "id": "oxide",
+        "type": "scale",
+        "inputs": {
+          "x": "mask"
+        },
+        "params": {
+          "scale": -0.56,
+          "bias": 0.83
+        }
+      },
+      {
+        "id": "grain",
+        "type": "grain",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "scales",
+        "type": "multiply",
+        "inputs": {
+          "a": "grain",
+          "b": "mask"
+        },
+        "params": {}
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.46
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.35
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "coat",
+          "roughness": "finish",
+          "relief": "depth",
+          "metallic": "oxide",
+          "height": "scales"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "shadows": "#211729",
+          "midtones": "#b4592f",
+          "lights": "#ffe5a5",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "flecks",
+        "type": "noise",
+        "inputs": {},
+        "params": {
+          "frequency": 5
+        }
+      },
+      {
+        "id": "mask",
+        "type": "range",
+        "inputs": {
+          "x": "flecks"
+        },
+        "params": {
+          "low": 0.48,
+          "high": 0.73
+        }
+      },
+      {
+        "id": "dust",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#148971"
+        }
+      },
+      {
+        "id": "coat",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "dust",
+          "mask": "mask"
+        },
+        "params": {
+          "amount": 0.97
+        }
+      },
+      {
+        "id": "oxide",
+        "type": "scale",
+        "inputs": {
+          "x": "mask"
+        },
+        "params": {
+          "scale": -0.56,
+          "bias": 0.96
+        }
+      },
+      {
+        "id": "grain",
+        "type": "grain",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "scales",
+        "type": "multiply",
+        "inputs": {
+          "a": "grain",
+          "b": "mask"
+        },
+        "params": {}
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.46
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.35
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "coat",
+          "roughness": "finish",
+          "relief": "depth",
+          "metallic": "oxide",
+          "height": "scales"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "height",
+        "type": "height",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "crown",
+        "type": "power",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "power": 1.6
+        }
+      },
+      {
+        "id": "arc",
+        "type": "scale",
+        "inputs": {
+          "x": "crown"
+        },
+        "params": {
+          "scale": 0.03,
+          "bias": 0
+        }
+      },
+      {
+        "id": "width",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.09
+        },
+        "label": "Spread"
+      },
+      {
+        "id": "turn",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.04
+        },
+        "label": "Twist"
+      },
+      {
+        "id": "sun",
+        "type": "light",
+        "inputs": {},
+        "params": {
+          "azimuth": 32,
+          "elevation": 52
+        }
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "sun"
+        },
+        "params": {
+          "steps": 6
+        }
+      },
+      {
+        "id": "shade",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#427568",
+          "midtones": "#f4d8ac",
+          "lights": "#ffffff",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "shade",
+          "bend": "arc",
+          "spread": "width",
+          "twist": "turn"
+        },
+        "params": {}
+      }
+    ]
+  },
+  "porcelain": {
+    "version": 1,
+    "name": "Cobalt porcelain",
+    "leaf": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "steps": 4
+        }
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#142574",
+          "midtones": "#377ed4",
+          "lights": "#f4fbff",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "dark",
+        "type": "invert",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {}
+      },
+      {
+        "id": "stroke",
+        "type": "lines",
+        "inputs": {},
+        "params": {
+          "across": 31,
+          "along": 18,
+          "width": 0.19
+        }
+      },
+      {
+        "id": "marks",
+        "type": "multiply",
+        "inputs": {
+          "a": "stroke",
+          "b": "dark"
+        },
+        "params": {}
+      },
+      {
+        "id": "ink",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#142574"
+        }
+      },
+      {
+        "id": "paper",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "ink",
+          "mask": "marks"
+        },
+        "params": {}
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "paper",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "paint",
+        "type": "ramp",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "shadows": "#253982",
+          "midtones": "#b0dcff",
+          "lights": "#fff5e0",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "flecks",
+        "type": "noise",
+        "inputs": {},
+        "params": {
+          "frequency": 17
+        }
+      },
+      {
+        "id": "mask",
+        "type": "range",
+        "inputs": {
+          "x": "flecks"
+        },
+        "params": {
+          "low": 0.48,
+          "high": 0.73
+        }
+      },
+      {
+        "id": "dust",
+        "type": "color",
+        "inputs": {},
+        "params": {
+          "color": "#ffffff"
+        }
+      },
+      {
+        "id": "coat",
+        "type": "mix",
+        "inputs": {
+          "a": "paint",
+          "b": "dust",
+          "mask": "mask"
+        },
+        "params": {
+          "amount": 0.8
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.46
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.35
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "coat",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "height",
+        "type": "height",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "wave",
+        "type": "wave",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "cycles": 2
+        }
+      },
+      {
+        "id": "width",
+        "type": "scale",
+        "inputs": {
+          "x": "wave"
+        },
+        "params": {
+          "scale": 0.55,
+          "bias": -0.32
+        }
+      },
+      {
+        "id": "spin",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.19
+        },
+        "label": "Twist"
+      },
+      {
+        "id": "sun",
+        "type": "light",
+        "inputs": {},
+        "params": {
+          "azimuth": 32,
+          "elevation": 52
+        }
+      },
+      {
+        "id": "steps",
+        "type": "bands",
+        "inputs": {
+          "x": "sun"
+        },
+        "params": {
+          "steps": 3
+        }
+      },
+      {
+        "id": "shade",
+        "type": "ramp",
+        "inputs": {
+          "x": "steps"
+        },
+        "params": {
+          "shadows": "#9495c5",
+          "midtones": "#dedadc",
+          "lights": "#fffdee",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "tint": "shade",
+          "spread": "width",
+          "twist": "spin"
+        },
+        "params": {}
+      }
+    ]
+  },
+  "gale": {
+    "version": 1,
+    "name": "Wind-carved silhouette",
+    "leaf": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "dry",
+        "type": "grade",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {
+          "brightness": 0.04,
+          "contrast": 1.25,
+          "saturation": 0.72
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.82
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.86
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "dry",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "bark": [
+      {
+        "id": "base",
+        "type": "texture",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "tone",
+        "type": "luma",
+        "inputs": {
+          "color": "base"
+        },
+        "params": {}
+      },
+      {
+        "id": "sun",
+        "type": "ramp",
+        "inputs": {
+          "x": "tone"
+        },
+        "params": {
+          "shadows": "#213442",
+          "midtones": "#9c7e60",
+          "lights": "#ffde90",
+          "midpoint": 0.5
+        }
+      },
+      {
+        "id": "tint",
+        "type": "mix",
+        "inputs": {
+          "a": "base",
+          "b": "sun"
+        },
+        "params": {
+          "amount": 0.63
+        }
+      },
+      {
+        "id": "finish",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.84
+        },
+        "label": "Roughness"
+      },
+      {
+        "id": "depth",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 1.3
+        },
+        "label": "Relief"
+      },
+      {
+        "id": "out",
+        "type": "surface",
+        "inputs": {
+          "albedo": "tint",
+          "roughness": "finish",
+          "relief": "depth"
+        },
+        "params": {}
+      }
+    ],
+    "vertex": [
+      {
+        "id": "height",
+        "type": "height",
+        "inputs": {},
+        "params": {}
+      },
+      {
+        "id": "crown",
+        "type": "power",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "power": 1.6
+        }
+      },
+      {
+        "id": "arc",
+        "type": "scale",
+        "inputs": {
+          "x": "crown"
+        },
+        "params": {
+          "scale": 0.39,
+          "bias": 0
+        }
+      },
+      {
+        "id": "width",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": -0.09
+        },
+        "label": "Spread"
+      },
+      {
+        "id": "turn",
+        "type": "value",
+        "inputs": {},
+        "params": {
+          "value": 0.026
+        },
+        "label": "Twist"
+      },
+      {
+        "id": "back",
+        "type": "scale",
+        "inputs": {
+          "x": "height"
+        },
+        "params": {
+          "scale": -0.13,
+          "bias": 0
+        }
+      },
+      {
+        "id": "out",
+        "type": "vertex",
+        "inputs": {
+          "bend": "arc",
+          "spread": "width",
+          "twist": "turn",
+          "sweep": "back"
+        },
+        "params": {}
+      }
+    ]
+  }
+}

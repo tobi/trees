@@ -1,0 +1,693 @@
+{
+  "texture": {
+    "label": "Base colour",
+    "category": "Inputs",
+    "output": "color",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "alpha": {
+    "label": "Leaf alpha",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "leaf"
+  },
+  "grain": {
+    "label": "Surface height",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "normalMap": {
+    "label": "Normal map",
+    "category": "Inputs",
+    "output": "color",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "metal": {
+    "label": "Metallic",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "cel": {
+    "label": "Cel tones",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "steps": {
+        "value": 5,
+        "min": 2,
+        "max": 32,
+        "step": 1
+      },
+      "low": {
+        "value": 0.06,
+        "min": -1,
+        "max": 1,
+        "step": 0.01
+      },
+      "high": {
+        "value": 0.9,
+        "min": 0,
+        "max": 2,
+        "step": 0.01
+      }
+    },
+    "scope": "surface"
+  },
+  "roughness": {
+    "label": "Roughness",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "occlusion": {
+    "label": "Occlusion",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "u": {
+    "label": "UV · X",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "v": {
+    "label": "UV · Y",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "surface"
+  },
+  "height": {
+    "label": "Tree height",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "profile"
+  },
+  "foliage": {
+    "label": "Foliage mask",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "vertex"
+  },
+  "tint": {
+    "label": "Vertex colour",
+    "category": "Inputs",
+    "output": "color",
+    "inputs": {},
+    "params": {},
+    "scope": "vertex"
+  },
+  "light": {
+    "label": "Key light",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "azimuth": {
+        "value": 40,
+        "min": -180,
+        "max": 180,
+        "step": 1
+      },
+      "elevation": {
+        "value": 50,
+        "min": -90,
+        "max": 90,
+        "step": 1
+      }
+    },
+    "scope": "vertex"
+  },
+  "sky": {
+    "label": "Sky visibility",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "radius": {
+        "value": 0.032,
+        "min": 0.018,
+        "max": 0.16,
+        "step": 0.001
+      },
+      "density": {
+        "value": 0.54,
+        "min": 0,
+        "max": 3,
+        "step": 0.01
+      },
+      "grouping": {
+        "value": 0.48,
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      }
+    },
+    "scope": "vertex"
+  },
+  "canopy": {
+    "label": "Canopy light",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "radius": {
+        "value": 0.048,
+        "min": 0.018,
+        "max": 0.16,
+        "step": 0.001
+      },
+      "azimuth": {
+        "value": -57,
+        "min": -180,
+        "max": 180,
+        "step": 1
+      },
+      "elevation": {
+        "value": 51,
+        "min": -90,
+        "max": 90,
+        "step": 1
+      },
+      "shade": {
+        "value": 0.85,
+        "min": 0,
+        "max": 4,
+        "step": 0.01
+      },
+      "grouping": {
+        "value": 0.65,
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      }
+    },
+    "scope": "vertex"
+  },
+  "normalY": {
+    "label": "Up facing",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "vertex"
+  },
+  "radius": {
+    "label": "Distance to axis",
+    "category": "Inputs",
+    "output": "float",
+    "inputs": {},
+    "params": {},
+    "scope": "vertex"
+  },
+  "value": {
+    "label": "Number",
+    "category": "Constants",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "value": {
+        "value": 0.5,
+        "min": -4,
+        "max": 4,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "color": {
+    "label": "Colour",
+    "category": "Constants",
+    "output": "color",
+    "inputs": {},
+    "params": {
+      "color": {
+        "value": "#97d690"
+      }
+    },
+    "scope": "any"
+  },
+  "add": {
+    "label": "Add",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "a": "float",
+      "b": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "multiply": {
+    "label": "Multiply",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "a": "float",
+      "b": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "subtract": {
+    "label": "Subtract",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "a": "float",
+      "b": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "min": {
+    "label": "Minimum",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "a": "float",
+      "b": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "max": {
+    "label": "Maximum",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "a": "float",
+      "b": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "invert": {
+    "label": "One minus",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "scale": {
+    "label": "Scale & bias",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {
+      "scale": {
+        "value": 1,
+        "min": -8,
+        "max": 8,
+        "step": 0.01
+      },
+      "bias": {
+        "value": 0,
+        "min": -4,
+        "max": 4,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "range": {
+    "label": "Smooth range",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {
+      "low": {
+        "value": 0.15,
+        "min": -2,
+        "max": 2,
+        "step": 0.01
+      },
+      "high": {
+        "value": 0.85,
+        "min": -2,
+        "max": 2,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "power": {
+    "label": "Power",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {
+      "power": {
+        "value": 2,
+        "min": 0.1,
+        "max": 8,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "bands": {
+    "label": "Cel bands",
+    "category": "Math",
+    "output": "float",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {
+      "steps": {
+        "value": 4,
+        "min": 2,
+        "max": 32,
+        "step": 1
+      }
+    },
+    "scope": "any"
+  },
+  "wave": {
+    "label": "Sine wave",
+    "category": "Pattern",
+    "output": "float",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {
+      "cycles": {
+        "value": 2,
+        "min": 0.1,
+        "max": 24,
+        "step": 0.1
+      },
+      "phase": {
+        "value": 0,
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "noise": {
+    "label": "Tile noise",
+    "category": "Pattern",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "frequency": {
+        "value": 7,
+        "min": 1,
+        "max": 64,
+        "step": 1
+      },
+      "phase": {
+        "value": 0.1,
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      }
+    },
+    "scope": "surface"
+  },
+  "lines": {
+    "label": "Hatching",
+    "category": "Pattern",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "across": {
+        "value": 12,
+        "min": -128,
+        "max": 128,
+        "step": 1
+      },
+      "along": {
+        "value": 24,
+        "min": -128,
+        "max": 128,
+        "step": 1
+      },
+      "width": {
+        "value": 0.12,
+        "min": 0.01,
+        "max": 0.99,
+        "step": 0.01
+      }
+    },
+    "scope": "surface"
+  },
+  "edge": {
+    "label": "Inside outline",
+    "category": "Pattern",
+    "output": "float",
+    "inputs": {},
+    "params": {
+      "pixels": {
+        "value": 2,
+        "min": 1,
+        "max": 12,
+        "step": 1
+      }
+    },
+    "scope": "leaf"
+  },
+  "linear": {
+    "label": "sRGB to linear",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "srgb": {
+    "label": "Linear to sRGB",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "red": {
+    "label": "Red channel",
+    "category": "Colour",
+    "output": "float",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "green": {
+    "label": "Green channel",
+    "category": "Colour",
+    "output": "float",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "blue": {
+    "label": "Blue channel",
+    "category": "Colour",
+    "output": "float",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "rgb": {
+    "label": "Combine RGB",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "red": "float",
+      "green": "float",
+      "blue": "float"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "normalXY": {
+    "label": "Normal from XY",
+    "category": "Material",
+    "output": "color",
+    "inputs": {
+      "x": "float",
+      "y": "float"
+    },
+    "params": {
+      "strength": {
+        "value": 1,
+        "min": 0,
+        "max": 4,
+        "step": 0.01
+      }
+    },
+    "scope": "surface"
+  },
+  "luma": {
+    "label": "Luminance",
+    "category": "Colour",
+    "output": "float",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "ramp": {
+    "label": "Colour ramp",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "x": "float"
+    },
+    "params": {
+      "shadows": {
+        "value": "#142938"
+      },
+      "midtones": {
+        "value": "#339669"
+      },
+      "lights": {
+        "value": "#f7eb8d"
+      },
+      "midpoint": {
+        "value": 0.5,
+        "min": 0.02,
+        "max": 0.98,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "mix": {
+    "label": "Mix colours",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "a": "color",
+      "b": "color",
+      "mask": "float"
+    },
+    "params": {
+      "amount": {
+        "value": 1,
+        "min": 0,
+        "max": 1,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "grade": {
+    "label": "Colour grade",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "color": "color"
+    },
+    "params": {
+      "saturation": {
+        "value": 1,
+        "min": 0,
+        "max": 3,
+        "step": 0.01
+      },
+      "contrast": {
+        "value": 1,
+        "min": 0,
+        "max": 3,
+        "step": 0.01
+      },
+      "brightness": {
+        "value": 0,
+        "min": -1,
+        "max": 1,
+        "step": 0.01
+      }
+    },
+    "scope": "any"
+  },
+  "multiplyColor": {
+    "label": "Multiply colour",
+    "category": "Colour",
+    "output": "color",
+    "inputs": {
+      "a": "color",
+      "b": "color"
+    },
+    "params": {},
+    "scope": "any"
+  },
+  "surface": {
+    "label": "Surface output",
+    "category": "Output",
+    "output": null,
+    "inputs": {
+      "albedo": "color",
+      "roughness": "float",
+      "relief": "float",
+      "normal": "color",
+      "metallic": "float",
+      "ao": "float",
+      "height": "float",
+      "opacity": "float"
+    },
+    "params": {},
+    "scope": "surface"
+  },
+  "vertex": {
+    "label": "Vertex output",
+    "category": "Output",
+    "output": null,
+    "inputs": {
+      "tint": "color",
+      "bend": "float",
+      "sweep": "float",
+      "twist": "float",
+      "spread": "float",
+      "blade": "float"
+    },
+    "params": {},
+    "scope": "vertex"
+  }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "treegen_forest"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Deterministic Y-up forest placement and shared-mesh scene export"
+
+[dependencies]
+treegen_core = { path = "../treegen_core" }
+treegen_export = { path = "../treegen_export" }
+serde_json = "1"
