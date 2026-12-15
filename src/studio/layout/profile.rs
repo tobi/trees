@@ -1,6 +1,6 @@
 //! Live editor measurements and the separate CPU-only preview benchmark.
 use super::*;
-use crate::studio::profiler::{Cmd as ProfileCmd, Profiler};
+use crate::studio::profiler::{Cmd as ProfileCmd, Frame, Profiler};
 
 const RESOLUTIONS: [&str; 3] = ["1280 × 720", "1920 × 1080", "2560 × 1440"];
 const DETAIL: [&str; 3] = ["Fine", "Balanced", "Low"];
@@ -76,6 +76,7 @@ impl View<'_> {
         let forest = self.t.forest();
         let stats = &p.stats;
         let timing = self.timing;
+        let indirect = stats.gpu.groups != 0;
         group(ui, "perf-top", |ui| {
             label(ui, "heading", "Live preview");
             group(ui, "spacer", |_| {});
@@ -198,18 +199,38 @@ impl View<'_> {
                     "Textures",
                     format!("{} MiB", mib(stats.texture_bytes)),
                 ),
-                (
-                    "Generation",
-                    format!("{} ms", ms(stats.generation_ms)),
-                    "CPU prep",
-                    format!("{} ms", ms(stats.prepare_ms)),
-                ),
-                (
-                    "Instances",
-                    count(stats.instances),
-                    "Cache hits",
-                    count(stats.hits),
-                ),
+                if indirect {
+                    (
+                        "CPU plan",
+                        format!("{} ms", ms(stats.gpu.plan_ms)),
+                        "Upload",
+                        format!("{} MiB", mib(stats.gpu.upload_bytes)),
+                    )
+                } else {
+                    (
+                        "Generation",
+                        format!("{} ms", ms(stats.generation_ms)),
+                        "CPU prep",
+                        format!("{} ms", ms(stats.prepare_ms)),
+                    )
+                },
+                if indirect {
+                    (
+                        "Instances",
+                        count(stats.instances),
+                        "GPU build",
+                        stats
+                            .gpu_build_ms
+                            .map_or_else(|| EMPTY.into(), |v| format!("{} ms", ms(v))),
+                    )
+                } else {
+                    (
+                        "Instances",
+                        count(stats.instances),
+                        "Cache hits",
+                        count(stats.hits),
+                    )
+                },
             ] {
                 group(ui, "perf-pair", |ui| {
                     fact(ui, left, &a);
@@ -217,11 +238,20 @@ impl View<'_> {
                 });
             }
         });
-        label(
-            ui,
-            "perf-caption",
-            "CPU prep includes generation. Memory uses unique assets.",
-        );
+        let note = if indirect {
+            format!(
+                "Plan, upload and build cover {} GPU {}.",
+                count(stats.gpu.instances),
+                if stats.gpu.instances == 1 {
+                    "plant"
+                } else {
+                    "plants"
+                }
+            )
+        } else {
+            "CPU prep includes generation. Memory uses unique assets.".into()
+        };
+        label(ui, "perf-caption", &note);
     }
 
     fn frame_table(&mut self, ui: &mut Ui) {
@@ -230,6 +260,7 @@ impl View<'_> {
         let budget = 1000. / p.budget.max(1) as f64;
         group(ui, "perf-top", |ui| {
             label(ui, "perf-heading", "Frame timing");
+            label(ui, "badge", p.stats.backend());
             group(ui, "spacer", |_| {});
             self.tool(
                 ui,
@@ -286,24 +317,21 @@ impl View<'_> {
                 group(ui, "perf-resolution", |ui| {
                     label(ui, "perf-key", "Resolution")
                 });
-                for title in ["Mean ms", "P95 ms", "FPS", "GPU ms"] {
+                for title in ["Mean ms", "P95 ms", "FPS", "GPU ms", "Plant ms"] {
                     group(ui, "perf-cell", |ui| label(ui, "perf-key", title));
                 }
                 group(ui, "perf-usage", |ui| label(ui, "perf-key", "Budget used"));
             });
             for (index, name) in RESOLUTIONS.iter().enumerate() {
                 let active = p.resolution == index;
-                let result = p.rows[index]
-                    .as_ref()
-                    .map(|row| (row.frame_ms, row.p95_ms, row.fps, row.gpu_ms))
-                    .or_else(|| {
-                        (active
-                            && !p.cpu
-                            && !p.sweeping
-                            && live.samples > 0
-                            && p.rows.iter().all(Option::is_none))
-                        .then_some((live.frame_ms, live.p95_ms, live.fps, live.gpu_ms))
-                    });
+                let result = p.rows[index].or_else(|| {
+                    (active
+                        && !p.cpu
+                        && !p.sweeping
+                        && live.samples > 0
+                        && p.rows.iter().all(Option::is_none))
+                    .then(|| Frame::from(live))
+                });
                 group(
                     ui,
                     if active {
@@ -326,17 +354,18 @@ impl View<'_> {
                                 "Set the 3D render size. The editor keeps its current resolution.",
                             );
                         });
-                        if let Some((mean, p95, fps, gpu)) = result {
-                            cell(ui, &ms(mean));
-                            cell(ui, &ms(p95));
-                            cell(ui, &format!("{fps:.1}"));
-                            cell(ui, &gpu.map_or_else(|| EMPTY.into(), ms));
+                        if let Some(row) = result {
+                            cell(ui, &ms(row.frame_ms));
+                            cell(ui, &ms(row.p95_ms));
+                            cell(ui, &format!("{:.1}", row.fps));
+                            cell(ui, &row.gpu_ms.map_or_else(|| EMPTY.into(), ms));
+                            cell(ui, &row.vegetation_ms.map_or_else(|| EMPTY.into(), ms));
                         } else {
-                            for _ in 0..4 {
+                            for _ in 0..5 {
                                 cell(ui, EMPTY);
                             }
                         }
-                        usage(ui, result.map(|r| r.0 / budget));
+                        usage(ui, result.map(|r| r.frame_ms / budget));
                     },
                 );
             }
@@ -344,8 +373,13 @@ impl View<'_> {
         let gpu = live.gpu_ms.is_some() || p.rows.iter().flatten().any(|r| r.gpu_ms.is_some());
         let note = if p.sweeping {
             "Keep the view still during the sweep. Orbiting cancels the measurement."
-        } else if !gpu {
+        } else if !gpu
+            && live.vegetation_ms.is_none()
+            && p.rows.iter().flatten().all(|r| r.vegetation_ms.is_none())
+        {
             "Frames include the editor and display waits. GPU timestamps are unavailable."
+        } else if p.stats.gpu.groups != 0 {
+            "GPU ms includes all cameras and UI. Plant ms is the portion spent on GPU vegetation."
         } else {
             "Frames include editor and display waits. GPU time covers scene cameras, shadows and UI."
         };

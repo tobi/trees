@@ -4,6 +4,7 @@ use std::{f32::consts::TAU, sync::LazyLock};
 mod compile;
 pub mod edit;
 mod light;
+mod wgsl;
 
 pub const PRESETS: &[(&str, &str)] = &[
     ("anime", "Anime canopy"),

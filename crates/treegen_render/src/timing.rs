@@ -4,7 +4,9 @@
 //! waits, vsync and any window stalls. Virtual-time scaling has no effect.
 //! GPU time is an independent, asynchronously returned timestamp span
 //! covering every camera graph, including shadows, scene and UI. It excludes
-//! presentation and work submitted outside the camera driver. WebGL and
+//! presentation and work submitted outside the camera driver. The nested
+//! vegetation timestamp covers GPU culling, shadows and indirect draws for
+//! the trackside or editor view. It excludes initial mesh generation. WASM and
 //! devices without encoder timestamps report no GPU value.
 
 use bevy::prelude::*;
@@ -37,13 +39,19 @@ pub struct Timing {
     /// Mean of the fresh camera-graph GPU readbacks in the window.
     pub gpu_ms: Option<f64>,
     pub gpu_samples: usize,
+    /// Mean time inside the GPU vegetation node, already included in gpu_ms.
+    /// Legacy Bevy mesh rendering has no separate vegetation span.
+    pub vegetation_ms: Option<f64>,
+    pub vegetation_samples: usize,
     /// Number of intervals in the latest published snapshot, at most 120.
     pub samples: usize,
-    history: VecDeque<(f64, Option<f64>)>,
+    history: VecDeque<(f64, Option<f64>, Option<f64>)>,
     since_refresh: f64,
     skip_interval: bool,
     #[cfg(not(target_arch = "wasm32"))]
     gpu: gpu::Readback,
+    #[cfg(not(target_arch = "wasm32"))]
+    vegetation_frames: u8,
 }
 
 impl Timing {
@@ -57,14 +65,32 @@ impl Timing {
         };
     }
 
-    fn record(&mut self, ms: f64, gpu_ms: Option<f64>) {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn vegetation_readback(&mut self, active: bool, value: Option<f64>) -> Option<f64> {
+        if active {
+            self.vegetation_frames = self.vegetation_frames.saturating_add(1);
+            // Ignore delayed results from the previous scene when re-entering.
+            return value.filter(|_| self.vegetation_frames > gpu::WARMUP);
+        }
+        if self.vegetation_frames != 0 {
+            self.vegetation_frames = 0;
+            self.vegetation_ms = None;
+            self.vegetation_samples = 0;
+            for (_, _, vegetation) in &mut self.history {
+                *vegetation = None;
+            }
+        }
+        None
+    }
+
+    fn record(&mut self, ms: f64, gpu_ms: Option<f64>, vegetation_ms: Option<f64>) {
         if std::mem::take(&mut self.skip_interval) || ms <= 0. || !ms.is_finite() {
             return;
         }
         if self.history.len() == WINDOW {
             self.history.pop_front();
         }
-        self.history.push_back((ms, gpu_ms));
+        self.history.push_back((ms, gpu_ms, vegetation_ms));
         self.since_refresh += ms;
         if self.since_refresh < REFRESH_MS {
             return;
@@ -84,12 +110,18 @@ impl Timing {
         let mut total = 0.;
         let mut gpu_total = 0.;
         let mut gpu_count = 0;
-        for (i, &(frame, gpu)) in self.history.iter().enumerate() {
+        let mut vegetation_total = 0.;
+        let mut vegetation_count = 0;
+        for (i, &(frame, gpu, vegetation)) in self.history.iter().enumerate() {
             sorted[i] = frame;
             total += frame;
             if let Some(elapsed) = gpu {
                 gpu_total += elapsed;
                 gpu_count += 1;
+            }
+            if let Some(elapsed) = vegetation {
+                vegetation_total += elapsed;
+                vegetation_count += 1;
             }
         }
         sorted[..self.samples].sort_unstable_by(f64::total_cmp);
@@ -98,6 +130,9 @@ impl Timing {
         self.p95_ms = sorted[(self.samples * 95).div_ceil(100) - 1];
         self.gpu_samples = gpu_count;
         self.gpu_ms = (gpu_count > 0).then(|| gpu_total / gpu_count as f64);
+        self.vegetation_samples = vegetation_count;
+        self.vegetation_ms =
+            (vegetation_count > 0).then(|| vegetation_total / vegetation_count as f64);
     }
 }
 
@@ -107,12 +142,22 @@ fn sample(
     #[cfg(not(target_arch = "wasm32"))] diagnostics: Option<
         Res<bevy::diagnostic::DiagnosticsStore>,
     >,
+    #[cfg(not(target_arch = "wasm32"))] scene: Option<Res<crate::gpu::GpuScene>>,
 ) {
     #[cfg(not(target_arch = "wasm32"))]
-    let gpu = timing.gpu.take(diagnostics.as_deref());
+    let (gpu, vegetation) = {
+        let active = scene.is_some_and(|s| s.supported && s.enabled && !s.groups.is_empty());
+        let (camera, vegetation) = timing
+            .gpu
+            .take(diagnostics.as_deref())
+            .map_or((None, None), |(camera, vegetation)| {
+                (Some(camera), vegetation)
+            });
+        (camera, timing.vegetation_readback(active, vegetation))
+    };
     #[cfg(target_arch = "wasm32")]
-    let gpu = None;
-    timing.record(time.delta_secs_f64() * 1000., gpu);
+    let (gpu, vegetation) = (None, None);
+    timing.record(time.delta_secs_f64() * 1000., gpu, vegetation);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -132,6 +177,9 @@ mod gpu {
     };
 
     const GPU: DiagnosticPath = DiagnosticPath::const_new("render/treegen_frame/elapsed_gpu");
+    const VEGETATION: DiagnosticPath =
+        DiagnosticPath::const_new("render/treegen_frame/vegetation/elapsed_gpu");
+    pub(super) const WARMUP: u8 = 3;
 
     #[derive(Default)]
     pub struct Readback {
@@ -140,16 +188,27 @@ mod gpu {
     }
 
     impl Readback {
-        pub fn take(&mut self, store: Option<&DiagnosticsStore>) -> Option<f64> {
+        pub fn take(&mut self, store: Option<&DiagnosticsStore>) -> Option<(f64, Option<f64>)> {
             self.frames = self.frames.saturating_add(1);
-            let m = store?.get_measurement(&GPU)?;
+            let store = store?;
+            let m = store.get_measurement(&GPU)?;
             // The diagnostics store retains its last measurement across frames.
             // Count each readback once. Skip the first few frames after reset
             // to let pipelined rendering and asynchronous readback catch up.
-            if self.last.replace(m.time) == Some(m.time) || self.frames <= 3 {
+            if self.last.replace(m.time) == Some(m.time)
+                || self.frames <= WARMUP
+                || !m.value.is_finite()
+                || m.value <= 0.
+            {
                 return None;
             }
-            (m.value.is_finite() && m.value > 0.).then_some(m.value)
+            // Bevy sync_diagnostics assigns one Instant to the complete batch.
+            // Older child measurements remain in the store after a pass stops.
+            let vegetation = store
+                .get_measurement(&VEGETATION)
+                .filter(|v| v.time == m.time && v.value.is_finite() && v.value >= 0.)
+                .map(|v| v.value);
+            Some((m.value, vegetation))
         }
     }
 
@@ -178,8 +237,35 @@ mod gpu {
             value: 5.2,
         });
         store.add(camera);
-        assert_eq!(readback.take(Some(&store)), Some(5.2));
+        assert_eq!(readback.take(Some(&store)), Some((5.2, None)));
         assert_eq!(readback.take(Some(&store)), None);
+    }
+
+    #[test]
+    fn vegetation_requires_a_fresh_camera_measurement_from_the_same_batch() {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement};
+        use std::time::Duration;
+        let mut store = DiagnosticsStore::default();
+        let mut readback = Readback::default();
+        let now = Instant::now();
+        for (path, value) in [(GPU, 9.), (VEGETATION, 3.)] {
+            let mut diagnostic = Diagnostic::new(path);
+            diagnostic.add_measurement(DiagnosticMeasurement { time: now, value });
+            store.add(diagnostic);
+        }
+        for _ in 0..WARMUP {
+            assert_eq!(readback.take(None), None);
+        }
+        assert_eq!(readback.take(Some(&store)), Some((9., Some(3.))));
+        assert_eq!(readback.take(Some(&store)), None);
+        store
+            .get_mut(&GPU)
+            .unwrap()
+            .add_measurement(DiagnosticMeasurement {
+                time: now + Duration::from_millis(1),
+                value: 6.,
+            });
+        assert_eq!(readback.take(Some(&store)), Some((6., None)));
     }
 
     pub fn install(app: &mut App) {
@@ -234,29 +320,59 @@ mod tests {
     #[test]
     fn wall_clock_window_ignores_missing_gpu_samples_and_evicts_old_frames() {
         let mut timing = Timing::default();
-        timing.record(0., None);
+        timing.record(0., None, None);
         for _ in 0..19 {
-            timing.record(10., None);
+            timing.record(10., None, None);
         }
-        timing.record(60., Some(7.));
+        timing.record(60., Some(7.), Some(2.));
         assert_eq!(timing.samples, 20);
         assert_eq!(timing.frame_ms, 12.5);
         assert_eq!(timing.fps, 80.);
         assert_eq!(timing.p95_ms, 10.);
         assert_eq!(timing.gpu_ms, Some(7.));
         assert_eq!(timing.gpu_samples, 1);
+        assert_eq!(timing.vegetation_ms, Some(2.));
+        assert_eq!(timing.vegetation_samples, 1);
         for _ in 0..125 {
-            timing.record(10., None);
+            timing.record(10., None, None);
         }
         assert_eq!(timing.samples, WINDOW);
         assert_eq!(timing.frame_ms, 10.);
         assert_eq!(timing.gpu_ms, None);
+        assert_eq!(timing.vegetation_ms, None);
+        assert_eq!(timing.vegetation_samples, 0);
         timing.reset();
-        timing.record(300., Some(90.));
+        timing.record(300., Some(90.), Some(20.));
         assert_eq!(timing.samples, 0);
-        timing.record(250., None);
+        timing.record(250., None, None);
         assert_eq!(timing.samples, 1);
         assert_eq!(timing.p95_ms, 250.);
         assert_eq!(timing.gpu_ms, None);
+        assert_eq!(timing.vegetation_ms, None);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn disabling_vegetation_clears_only_the_nested_timing() {
+        let mut timing = Timing::default();
+        for _ in 0..gpu::WARMUP {
+            assert_eq!(timing.vegetation_readback(true, Some(9.)), None);
+        }
+        for value in [Some(2.), None, Some(4.)] {
+            let fresh = timing.vegetation_readback(true, value);
+            timing.record(10., Some(7.), fresh);
+        }
+        timing.publish();
+        assert_eq!(timing.vegetation_ms, Some(3.));
+        assert_eq!(timing.vegetation_samples, 2);
+        assert_eq!(timing.vegetation_readback(false, Some(2.)), None);
+        assert_eq!(timing.vegetation_ms, None);
+        assert_eq!(timing.vegetation_readback(true, Some(4.)), None);
+        timing.publish();
+        assert_eq!(timing.vegetation_samples, 0);
+        assert_eq!(timing.vegetation_ms, None);
+        assert_eq!(timing.gpu_samples, 3);
+        assert_eq!(timing.gpu_ms, Some(7.));
+        assert_eq!(timing.frame_ms, 10.);
     }
 }

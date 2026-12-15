@@ -1,6 +1,7 @@
 //! Real offscreen Bevy camera targets for repeatable frame comparisons.
 //! The CPU-only preview benchmark is deliberately separate.
 use super::timing::Timing;
+use super::vegetation::PlanCosts;
 use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
@@ -50,6 +51,8 @@ pub(super) struct Frame {
     pub fps: f64,
     pub gpu_ms: Option<f64>,
     pub gpu_samples: usize,
+    pub vegetation_ms: Option<f64>,
+    pub vegetation_samples: usize,
 }
 impl From<&Timing> for Frame {
     fn from(t: &Timing) -> Self {
@@ -59,13 +62,16 @@ impl From<&Timing> for Frame {
             fps: t.fps,
             gpu_ms: t.gpu_ms,
             gpu_samples: t.gpu_samples,
+            vegetation_ms: t.vegetation_ms,
+            vegetation_samples: t.vegetation_samples,
         }
     }
 }
 impl Frame {
     fn json(&self, size: (u32, u32), samples: usize) -> Value {
         json!({"width":size.0,"height":size.1,"frames":samples,"mean_frame_ms":self.frame_ms,
-            "p95_ms":self.p95_ms,"fps":self.fps,"gpu_camera_graph_ms":self.gpu_ms,"gpu_samples":self.gpu_samples})
+            "p95_ms":self.p95_ms,"fps":self.fps,"gpu_camera_graph_ms":self.gpu_ms,"gpu_samples":self.gpu_samples,
+            "vegetation_ms":self.vegetation_ms,"vegetation_samples":self.vegetation_samples})
     }
 }
 
@@ -82,9 +88,34 @@ pub(super) struct Stats {
     pub prepare_ms: f64,
     pub hits: usize,
     lookup_ms: f64,
+    pub gpu: PlanCosts,
+    pub gpu_build_ms: Option<f64>,
 }
 
 impl Stats {
+    pub fn backend(&self) -> &'static str {
+        if self.gpu.instances == 0 {
+            "Bevy meshes"
+        } else if self.gpu.instances == self.instances {
+            "GPU compute"
+        } else {
+            "GPU + Bevy meshes"
+        }
+    }
+
+    // PlantCost exists exclusively on roots handled by the normal mesh
+    // renderer. Add the indirect groups once, with placement counts expanded.
+    fn add_plans(&mut self, gpu: PlanCosts) {
+        self.instances += gpu.instances;
+        self.unique_meshes += gpu.groups;
+        self.triangles += gpu.triangles;
+        self.vertices += gpu.vertices;
+        self.mesh_bytes += gpu.mesh_bytes;
+        self.texture_bytes += gpu.texture_bytes;
+        self.parts += gpu.parts;
+        self.gpu = gpu;
+    }
+
     fn from_costs<'a>(items: impl Iterator<Item = &'a PlantCost>) -> Self {
         let mut stats = Stats::default();
         let mut meshes = HashSet::new();
@@ -222,14 +253,27 @@ impl Profiler {
             "window_px":[win.physical_width(),win.physical_height()],
             "present_mode":format!("{:?}",win.present_mode),
             "renderer":self.adapter,
+            "vegetation_renderer":s.backend(),
             "measurements":{"scope":"Frame time includes the 3D scene, shadows, editor UI, CPU work, presentation waits and vsync. GPU time spans all camera passes including UI and is null without native timestamps. Scene payload counts exclude the floor, editor, caches and driver allocations.",
                 "warmup_frames":WARMUP,"measured_frames":FRAMES,"p95":"nearest rank","shadows":true,
-                "asset_scope":"Geometry counts include placements. Bytes count unique handles. Build costs sum each distinct prototype's original CPU preparation, excluding GPU upload. Parts are not draw calls.",
+                "asset_scope":"Geometry includes placements before visibility culling. Bytes count each shared mesh and texture once. Parts count surfaces. Generation, preparation, requests and cache hits measure conventional Bevy mesh assets only. See gpu_groups for indirect vegetation.",
+                "vegetation_ms":"Mean GPU time per frame for vegetation culling, shadows and indirect draws. This is included in gpu_camera_graph_ms. Each GPU sample count tracks fresh timestamps. Missing timings are null.",
                 "frame_capture":"Bevy camera renders to an 8-bit sRGB target at the listed dimensions. UI stays at window resolution."},
             "sweep":rows,"live":if timing.samples>0 && !self.cpu && self.active==Some(self.resolution) {Some(Frame::from(timing).json(SIZES[self.resolution],timing.samples))}else{None},
             "assets":{"instances":s.instances,"triangles":s.triangles,"vertices":s.vertices,"parts":s.parts,
                 "unique_meshes":s.unique_meshes,"unique_mesh_bytes":s.mesh_bytes,"unique_texture_bytes":s.texture_bytes,
                 "generation_ms":s.generation_ms,"prepare_ms":s.prepare_ms,"last_requests_ms":s.lookup_ms,"cache_hits":s.hits},
+            "gpu_groups":{
+                "count":s.gpu.groups, "instances":s.gpu.instances,
+                "mesh_instances":s.instances - s.gpu.instances,
+                "cpu_plan_ms":s.gpu.plan_ms,
+                "gpu_build_ms":s.gpu_build_ms,
+                "geometry_upload_bytes":s.gpu.upload_bytes,
+                "expanded_mesh_bytes":s.gpu.mesh_bytes,
+                "texture_bytes":s.gpu.texture_bytes,
+                "triangles":s.gpu.triangles, "vertices":s.gpu.vertices,
+                "scope":"CPU plan times cover compact geometry and placement preparation for each active prototype. Geometry uploads count the compact records and placements. Expanded geometry counts 24-byte vertices and 4-byte indices. Tile input, scratch space, draw lists and driver overhead are excluded. GPU build sums the original expansion and texture generation times for active groups. It is separate from steady-state sweeps and null when timestamps are unavailable or pending."
+            },
             "single_plant_cpu":bench::summary(&self.recipe,&list,SAMPLES)
         })
     }
@@ -239,21 +283,32 @@ fn measure_assets(
     mut p: ResMut<Profiler>,
     t: Res<Tools>,
     mut previous: Local<Option<bool>>,
+    costs: Res<PlanCosts>,
+    scene: Res<treegen_render::gpu::GpuScene>,
     plants: Query<(&PlantCost, Has<GroveMember>), Or<(With<Specimen>, With<GroveMember>)>>,
     changed: Query<(), Changed<PlantCost>>,
     mut removed: RemovedComponents<PlantCost>,
 ) {
     let forest = t.forest();
     let gone = removed.read().count() > 0;
-    if *previous == Some(forest) && !gone && changed.is_empty() {
-        return;
+    if *previous != Some(forest) || gone || !changed.is_empty() || costs.is_changed() {
+        *previous = Some(forest);
+        p.stats = Stats::from_costs(
+            plants
+                .iter()
+                .filter_map(|(cost, member)| (member == forest).then_some(cost)),
+        );
+        p.stats.add_plans(*costs);
     }
-    *previous = Some(forest);
-    p.stats = Stats::from_costs(
-        plants
-            .iter()
-            .filter_map(|(cost, member)| (member == forest).then_some(cost)),
-    );
+    // Timestamps can arrive several frames after plan creation. Poll just
+    // the pending timings, without repeating any mesh or placement queries.
+    if t.profiling()
+        && p.stats.gpu.groups != 0
+        && p.stats.gpu_build_ms.is_none()
+        && let Some(ms) = scene.gpu_build_ms()
+    {
+        p.stats.gpu_build_ms = Some(ms);
+    }
 }
 
 fn controls(
@@ -477,6 +532,37 @@ mod tests {
     }
 
     #[test]
+    fn mixed_profile_separates_cpu_assets_from_indirect_gpu_costs() {
+        let mut p = Profiler::default();
+        p.stats.instances = 1;
+        p.stats.mesh_bytes = 1024;
+        p.stats.add_plans(PlanCosts {
+            groups: 1,
+            instances: 3,
+            mesh_bytes: 4096,
+            upload_bytes: 512,
+            plan_ms: 0.25,
+            ..default()
+        });
+        p.stats.gpu_build_ms = Some(1.75);
+        let mut timing = Timing::default();
+        timing.vegetation_samples = 24;
+        timing.vegetation_ms = Some(0.125);
+        p.rows[0] = Some(Frame::from(&timing));
+        let e = Editor::new(catalog()[0].recipe.clone(), 1);
+        let report = p.report(&e, &timing, &Window::default());
+        assert_eq!(report["assets"]["instances"], 4);
+        assert_eq!(report["assets"]["unique_mesh_bytes"], 5120);
+        assert_eq!(report["gpu_groups"]["instances"], 3);
+        assert_eq!(report["gpu_groups"]["mesh_instances"], 1);
+        assert_eq!(report["gpu_groups"]["geometry_upload_bytes"], 512);
+        assert_eq!(report["gpu_groups"]["cpu_plan_ms"], 0.25);
+        assert_eq!(report["gpu_groups"]["gpu_build_ms"], 1.75);
+        assert_eq!(report["sweep"][0]["vegetation_ms"], 0.125);
+        assert_eq!(report["sweep"][0]["vegetation_samples"], 24);
+    }
+
+    #[test]
     fn sweep_renders_three_distinct_targets_and_discards_stale_data() {
         use std::time::Duration;
         let mut app = App::new();
@@ -536,6 +622,8 @@ mod tests {
             assert_eq!(row["fps"], 100.);
             assert_eq!(row["gpu_samples"], 0);
             assert!(row["gpu_camera_graph_ms"].is_null());
+            assert_eq!(row["vegetation_samples"], 0);
+            assert!(row["vegetation_ms"].is_null());
         }
         app.world_mut().resource_mut::<Editor>().zoom = 2.;
         app.update();

@@ -1,3 +1,4 @@
+mod track_bench;
 use bevy::prelude::*;
 mod entry;
 mod studio;
@@ -135,6 +136,12 @@ fn start(p: Value, lod: u8) {
         primary_window: Some(Window {
             title: "TreeGen  /  Botanical studio".into(),
             resolution: (1440, 900).into(),
+            #[cfg(not(target_arch = "wasm32"))]
+            present_mode: if env::var("TREEGEN_UNCAPPED").as_deref() == Ok("1") {
+                bevy::window::PresentMode::AutoNoVsync
+            } else {
+                default()
+            },
             #[cfg(target_arch = "wasm32")]
             canvas: Some("#treegen".into()),
             #[cfg(target_arch = "wasm32")]
@@ -146,18 +153,22 @@ fn start(p: Value, lod: u8) {
         ..default()
     }));
     if p["workspace"] == "trackside" {
-        app.add_plugins(trackside::TracksidePlugin);
+        app.add_plugins((trackside::TracksidePlugin, track_bench::TrackBenchPlugin));
     } else {
-        app.add_plugins((TreePlugin, studio::StudioPlugin))
-            .insert_resource(ClearColor(Color::srgb_u8(229, 234, 228)))
-            .insert_resource(AmbientLight {
-                color: Color::WHITE,
-                brightness: 480.,
-                ..default()
-            })
-            .insert_resource(Editor::new(p, lod))
-            .add_systems(Startup, setup)
-            .add_systems(Update, animate);
+        app.add_plugins((
+            TreePlugin,
+            treegen_render::gpu::GpuVegetationPlugin,
+            studio::StudioPlugin,
+        ))
+        .insert_resource(ClearColor(Color::srgb_u8(229, 234, 228)))
+        .insert_resource(AmbientLight {
+            color: Color::WHITE,
+            brightness: 480.,
+            ..default()
+        })
+        .insert_resource(Editor::new(p, lod))
+        .add_systems(Startup, setup)
+        .add_systems(Update, animate);
     }
     #[cfg(target_arch = "wasm32")]
     app.add_systems(Last, web_ready);
@@ -314,7 +325,11 @@ fn animate(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn web_ready(mut frames: Local<u8>, meshes: Query<&Mesh3d, With<Name>>) {
+fn web_ready(
+    mut frames: Local<u8>,
+    meshes: Query<&Mesh3d, With<Name>>,
+    gpu: Option<Res<treegen_render::gpu::GpuScene>>,
+) {
     use wasm_bindgen::prelude::*;
     #[wasm_bindgen(
         inline_js = "export function showEditor(){ window.dispatchEvent(new Event('treegen-ready')); }"
@@ -322,7 +337,9 @@ fn web_ready(mut frames: Local<u8>, meshes: Query<&Mesh3d, With<Name>>) {
     extern "C" {
         fn showEditor();
     }
-    if *frames < 4 && !meshes.is_empty() {
+    // The atlas workspace intentionally hides prepared GPU geometry.
+    let indirect = gpu.is_some_and(|s| s.supported && !s.groups.is_empty());
+    if *frames < 4 && (indirect || !meshes.is_empty()) {
         *frames += 1;
         if *frames == 4 {
             showEditor();

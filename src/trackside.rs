@@ -10,7 +10,8 @@ use bevy::{
 use std::f32::consts::{FRAC_PI_2, TAU};
 use treegen_render::{
     Plant, TreePlugin, Wind,
-    impostor::{Impostor, ImpostorPlugin},
+    gpu::{GpuScene, GpuVegetationPlugin, Group, Placement},
+    impostor::{Impostor, ImpostorMaterial, ImpostorPlugin},
     timing::{Timing, TimingPlugin},
 };
 
@@ -21,17 +22,22 @@ const SKY: Color = Color::srgb(0.69, 0.81, 0.90);
 pub struct TracksidePlugin;
 impl Plugin for TracksidePlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins((TreePlugin, ImpostorPlugin, TimingPlugin))
-            .insert_resource(ClearColor(SKY))
-            .insert_resource(Wind(0.18))
-            .add_systems(Startup, circuit)
-            .add_systems(Update, (drive, telemetry))
-            .add_systems(
-                PostUpdate,
-                set_ranges
-                    .after(TransformSystems::Propagate)
-                    .before(VisibilitySystems::CheckVisibility),
-            );
+        app.add_plugins((
+            TreePlugin,
+            ImpostorPlugin,
+            TimingPlugin,
+            GpuVegetationPlugin,
+        ))
+        .insert_resource(ClearColor(SKY))
+        .insert_resource(Wind(0.18))
+        .add_systems(Startup, circuit)
+        .add_systems(Update, (drive, telemetry))
+        .add_systems(
+            PostUpdate,
+            set_ranges
+                .after(TransformSystems::Propagate)
+                .before(VisibilitySystems::CheckVisibility),
+        );
     }
 }
 
@@ -41,7 +47,7 @@ struct Band(usize);
 const MARGINS: [(f32, f32); 5] = [(0., 0.), (18., 23.), (42., 52.), (86., 102.), (190., 220.)];
 
 // VisibilityRange is per drawable. Plant creates bark and foliage in Update,
-// while Impostor creates its card before transform propagation in PostUpdate.
+// while Impostor creates a stable camera-facing quad on insertion.
 // Added<Mesh3d> also catches replacement children after a recipe change.
 fn set_ranges(
     mut commands: Commands,
@@ -66,6 +72,8 @@ fn circuit(
     mut commands: Commands,
     mut fonts: ResMut<Assets<Font>>,
     mut cache: ResMut<treegen_render::PlantCache>,
+    mut gpu: ResMut<GpuScene>,
+    mut cards: ResMut<Assets<ImpostorMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
@@ -94,34 +102,48 @@ fn circuit(
                 ..default()
             },
         ));
-    // Bake each species once during loading. Cloning an Impostor shares its
-    // material, texture and view meshes. PlantCache shares equal recipes by LOD.
-    let trees = ["English Oak", "Red Maple"].map(|species| {
-        let p = treegen_core::resolve(serde_json::json!({
+    // A prototype owns all its LODs. Changing the camera only updates the
+    // view uniform, regardless of the number of roadside placements.
+    let recipes = ["English Oak", "Red Maple"].map(|species| {
+        treegen_core::resolve(serde_json::json!({
             "species":species, "branches":13, "forks":5, "density":0.9
         }))
-        .unwrap();
-        let mesh = treegen_core::generate(&p, 2);
-        let atlas = treegen_impostor::bake_textured(&mesh, 8, 128, -0.04, &p);
-        let card = Impostor::new(atlas, &mut meshes, &mut materials, &mut images).unwrap();
-        (p, card)
+        .unwrap()
     });
-
+    let mut rows = [Vec::new(), Vec::new()];
     for i in 0..224 {
         let a = TAU * i as f32 / 224.;
         let side = if i % 2 == 0 { -1. } else { 1. };
         let radius = RADIUS + side * (13. + 3. * (a * 29.).sin());
-        let pose = Transform::from_xyz(radius * a.sin(), 0., radius * a.cos())
-            .with_rotation(Quat::from_rotation_y(2.4 * i as f32))
-            .with_scale(Vec3::splat(0.90 + 0.16 * (a * 41.).cos()));
-        let (recipe, card) = &trees[usize::from(i % 5 == 1)];
-        // The whole scene stays resident. Driving only changes visibility.
-        for lod in 0..3 {
-            commands.spawn((pose, Band(lod), Plant::new(recipe.clone(), lod as u8)));
-        }
-        commands.spawn((pose, Band(3), card.clone()));
+        let pos = Vec3::new(radius * a.sin(), 0., radius * a.cos());
+        rows[usize::from(i % 5 == 1)].push((pos, 2.4 * i as f32, 0.90 + 0.16 * (a * 41.).cos()));
     }
-
+    gpu.track = true;
+    for (recipe, row) in recipes.into_iter().zip(rows) {
+        if gpu.supported
+            && let Some(group) = Group::adaptive(
+                &recipe,
+                row.iter()
+                    .map(|&(p, y, s)| Placement::new(p, y, s))
+                    .collect(),
+            )
+        {
+            gpu.groups.push(group);
+            continue;
+        }
+        let mesh = treegen_core::generate(&recipe, 2);
+        let atlas = treegen_impostor::bake_textured(&mesh, 8, 128, -0.04, &recipe);
+        let card = Impostor::new(atlas, &mut meshes, &mut cards, &mut images).unwrap();
+        for (p, y, s) in row {
+            let pose = Transform::from_translation(p)
+                .with_rotation(Quat::from_rotation_y(y))
+                .with_scale(Vec3::splat(s));
+            for lod in 0..3 {
+                commands.spawn((pose, Band(lod), Plant::new(recipe.clone(), lod as u8)));
+            }
+            commands.spawn((pose, Band(3), card.clone()));
+        }
+    }
     // Grass, asphalt and painted edge lines.
     for (offset, width, height, colour) in [
         (0., 400., -0.02, Color::srgb_u8(84, 119, 61)),
@@ -145,7 +167,7 @@ fn circuit(
     commands.spawn((
         DirectionalLight {
             illuminance: 7500.,
-            shadows_enabled: true,
+            shadows_enabled: gpu.groups.len() != 2,
             ..default()
         },
         CascadeShadowConfigBuilder {
@@ -201,6 +223,7 @@ fn drive(
 fn telemetry(
     keys: Res<ButtonInput<KeyCode>>,
     mut timing: ResMut<Timing>,
+    mut gpu: ResMut<GpuScene>,
     mut visible: Local<bool>,
     mut frames: Local<u8>,
     mut vegetation: Query<&mut Visibility, With<Band>>,
@@ -211,6 +234,7 @@ fn telemetry(
     }
     if keys.just_pressed(KeyCode::KeyV) {
         *visible = !*visible;
+        gpu.enabled = *visible;
         for mut v in &mut vegetation {
             *v = if *visible {
                 Visibility::Inherited
@@ -232,8 +256,11 @@ fn telemetry(
         "Warming up".to_owned()
     } else {
         let gpu = timing.gpu_ms.map_or("n/a".into(), |v| format!("{v:.2} ms"));
+        let plants = timing
+            .vegetation_ms
+            .map_or(String::new(), |ms| format!("    Plants {ms:.2} ms"));
         format!(
-            "{:.1} FPS    Mean {:.2} ms    P95 {:.2} ms    GPU {gpu}",
+            "{:.1} FPS    Mean {:.2} ms    P95 {:.2} ms    GPU {gpu}{plants}",
             timing.fps, timing.frame_ms, timing.p95_ms
         )
     };
@@ -244,8 +271,13 @@ fn telemetry(
     } else {
         144
     };
+    let backend = if gpu.groups.is_empty() {
+        "Mesh LOD"
+    } else {
+        "GPU indirect"
+    };
     let line = format!(
-        "{speed} km/h     {state}     {numbers}\nV  Toggle trees     Space  Hold view     Down  Slow down"
+        "{speed} km/h     {backend}     {state}     {numbers}\nV  Toggle trees     Space  Hold view     Down  Slow down"
     );
     if text.0 != line {
         text.0 = line;

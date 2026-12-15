@@ -914,7 +914,9 @@ impl View<'_> {
                         #[cfg(target_arch = "wasm32")]
                         ("rust", "file-json", "Rust workspace (.zip)"),
                     ] {
-                        self.tool(ui, Action::Save(id), "choice", mask, text, "");
+                        if id != "rust" || option_env!("TREEGEN_BUNDLE_SOURCE") != Some("0") {
+                            self.tool(ui, Action::Save(id), "choice", mask, text, "");
+                        }
                     }
                 }
                 Menu::None => (),
@@ -1032,8 +1034,17 @@ pub(super) fn render(
                 group(ui, "spacer", |_| {});
                 // Preserve sibling identity when readbacks begin or the active tab changes.
                 let rate = if view.t.tab != Tab::Profile && timing.samples > 0 {
+                    let backend = if live {
+                        ""
+                    } else if profiler.stats.gpu.instances == 0 {
+                        "Mesh   ·   "
+                    } else if profiler.stats.gpu.instances == profiler.stats.instances {
+                        "GPU   ·   "
+                    } else {
+                        "Mixed   ·   "
+                    };
                     format!(
-                        "{:.1} ms    ·    {:.1} fps     ",
+                        "{backend}{:.1} ms    ·    {:.1} fps     ",
                         timing.frame_ms, timing.fps
                     )
                 } else {

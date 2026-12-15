@@ -12,3 +12,5 @@ bevy={version="0.17.3",default-features=false,features=["std","bevy_pbr"]}
 
 treegen_forest={path="../treegen_forest"}
 treegen_impostor={path="../treegen_impostor"}
+wgpu={version="26.0.1",default-features=false,features=["wgsl"]}
+bytemuck={version="1",features=["derive"]}

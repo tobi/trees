@@ -13,6 +13,7 @@ pub(crate) const fn mip_offset(side: usize) -> usize {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 enum Family {
     Furrow,
     Fibre,
@@ -103,6 +104,18 @@ impl Bark {
             weather: (num(p, "weathering", 0.38).clamp(0., 1.) * 255.).round() as u8,
             scale: (num(p, "barkScale", 1.).clamp(0.25, 4.) * 32.).round() as u8,
         })
+    }
+
+    /// Shader inputs in family, detail, ridges, weathering and scale order.
+    /// Family IDs 0 to 9 correspond to the pattern cases in `maps.wgsl`.
+    pub fn parameters(&self) -> [f32; 5] {
+        [
+            self.family as u8 as f32,
+            self.detail as f32 / 255.,
+            self.ridges as f32 / 120.,
+            self.weather as f32 / 255.,
+            self.scale as f32 / 32.,
+        ]
     }
 
     fn pixel(&self, u: f32, v: f32) -> [u8; 4] {

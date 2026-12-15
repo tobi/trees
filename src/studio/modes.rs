@@ -213,38 +213,46 @@ fn focus_leaves(
     specimen: Single<Entity, With<Specimen>>,
     parts: Query<(&ChildOf, &Name, &Mesh3d)>,
     meshes: Res<Assets<Mesh>>,
+    gpu: Res<treegen_render::gpu::GpuScene>,
 ) {
     if !tools.frame_leaf {
         return;
     }
     tools.frame_leaf = false;
-    let points = parts
-        .iter()
-        .find(|(parent, name, _)| parent.parent() == *specimen && name.as_str() == "Leaves")
-        .and_then(|(_, _, mesh)| meshes.get(&mesh.0))
-        .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
-        .and_then(|attribute| attribute.as_float3());
-    let Some(points) = points.filter(|p| !p.is_empty()) else {
+    let h = num(&e.p, "height", 10.).clamp(0.005, 150.);
+    let scale = 10. / h;
+    let pitch = 0.54;
+    let view = Quat::from_rotation_y(e.yaw) * Quat::from_rotation_x(-pitch);
+    let axis = view * Vec3::Z;
+    // Compute plants have no Mesh3d positions in the main world. Their
+    // compact leaf poses select the focus without a GPU readback.
+    let focus = if let Some(group) = gpu.groups.first().filter(|_| !tools.forest()) {
+        group.plan().focus(axis, h).map(|pos| pos * scale)
+    } else {
+        parts
+            .iter()
+            .find(|(parent, name, _)| parent.parent() == *specimen && name.as_str() == "Leaves")
+            .and_then(|(_, _, mesh)| meshes.get(&mesh.0))
+            .and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION))
+            .and_then(|attribute| attribute.as_float3())
+            .and_then(|points| {
+                let score = |p: Vec3| {
+                    let d = p - Vec3::Y * 6.5;
+                    d.dot(axis) - 0.055 * d.length_squared()
+                };
+                points
+                    .iter()
+                    .step_by(3)
+                    .map(|p| Vec3::from(*p) * scale)
+                    .max_by(|&a, &b| score(a).total_cmp(&score(b)))
+            })
+    };
+    let Some(focus) = focus else {
         e.fit();
         e.status = "No foliage on this specimen".into();
         tools.notice_time = 3.;
         return;
     };
-    let scale = 10. / num(&e.p, "height", 10.).clamp(0.005, 150.);
-    let pitch = 0.54;
-    let view = Quat::from_rotation_y(e.yaw) * Quat::from_rotation_x(-pitch);
-    let axis = view * Vec3::Z;
-    let mut best = f32::NEG_INFINITY;
-    let mut focus = Vec3::ZERO;
-    for p in points.iter().step_by(3) {
-        let pos = Vec3::from(*p) * scale;
-        let d = pos - Vec3::Y * 6.5;
-        let score = d.dot(axis) - 0.055 * d.length_squared();
-        if score > best {
-            best = score;
-            focus = pos;
-        }
-    }
     e.pan = Vec2::ZERO;
     e.pitch = pitch;
     e.zoom = if e.selected().kind == "shrub" {

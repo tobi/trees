@@ -1,0 +1,59 @@
+{
+  "backend": "gpu",
+  "camera": {
+    "eye": [
+      0.0,
+      1.3200000524520874,
+      240.0
+    ],
+    "target": [
+      17.983129501342773,
+      1.3200000524520874,
+      239.3253173828125
+    ]
+  },
+  "fps": 1.914244720109485,
+  "frame_intervals_ms": [
+    486.314271,
+    654.9170330000001,
+    531.9423869999999,
+    473.17282500000005,
+    490.159697,
+    617.4759389999999,
+    489.87667,
+    489.256492,
+    457.847624,
+    584.003355,
+    501.33230799999995,
+    488.57344600000005,
+    473.308963,
+    553.340387,
+    587.498573,
+    479.367979
+  ],
+  "frames": 16,
+  "gpu_build_ms": 322.88426971435547,
+  "gpu_camera_graph_ms": 498.7280454285715,
+  "gpu_samples": 14,
+  "gpu_vegetation_ms": 378.0078671428572,
+  "gpu_vegetation_samples": 14,
+  "height": 900,
+  "mean_frame_ms": 522.3992468125001,
+  "p95_ms": 654.9170330000001,
+  "present_mode": "Fifo",
+  "renderer": {
+    "arch": "x86_64",
+    "backend": "Vulkan",
+    "debug_assertions": true,
+    "device_type": "Cpu",
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 25.0.7-2+deb13u1 (LLVM 19.1.7)",
+    "name": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "os": "linux"
+  },
+  "requested_warmup_frames": 28,
+  "schema": "treegen-trackside-v1",
+  "scope": "Real frame intervals include the scene, HUD and display waits. P95 uses nearest rank. Camera GPU time includes shadows, vegetation and HUD. Vegetation GPU time is the nested span for culling, LOD selection, canopy shadows and indirect draws. It excludes initial mesh generation and legacy mesh passes. GPU means use fresh timestamp pairs. Unavailable means and the corresponding vegetation count are null.",
+  "warmup_frames": 28,
+  "width": 1440
+}

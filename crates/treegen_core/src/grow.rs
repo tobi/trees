@@ -345,6 +345,7 @@ impl Tube {
 struct Builder<'a> {
     p: &'a Value,
     m: Model,
+    plan: Option<&'a mut plan::Recorder>,
     profile: LeafProfile,
     tubes: [Option<Tube>; 5],
     leaf: Vec3,
@@ -379,6 +380,18 @@ impl Builder<'_> {
         }
         let template =
             slot.get_or_insert_with(|| Tube::new(self.p, self.bark, level, rings, sides));
+        let pattern = self.plan.as_mut().map_or(0, |plan| {
+            plan.pattern(
+                level,
+                rings,
+                template.vertices.iter().map(|v| {
+                    [
+                        [v.cos, v.sin, v.relief, v.slope],
+                        v.colour.extend(v.u).to_array(),
+                    ]
+                }),
+            )
+        });
         let mut tangent = (line[1] - line[0]).normalize_or(UP);
         let mut axis = tangent.any_orthonormal_vector();
         let mut previous = line[0];
@@ -405,6 +418,22 @@ impl Builder<'_> {
             let slope = radius * (template.radii[before] - template.radii[after])
                 / delta.length().max(1e-6);
             let offset = i * stride;
+            if let Some(plan) = &mut self.plan {
+                plan.ring(
+                    [
+                        point.extend(rad).to_array(),
+                        axis.extend(height).to_array(),
+                        cross.extend(slope).to_array(),
+                        dir.extend((pattern + 2 * offset) as f32).to_array(),
+                    ],
+                    stride as u32,
+                    i == 0,
+                    i + 1 == rings,
+                );
+                previous = point;
+                point = next;
+                continue;
+            }
             for (j, v) in template.vertices[offset..offset + stride]
                 .iter()
                 .enumerate()
@@ -427,6 +456,9 @@ impl Builder<'_> {
             }
             previous = point;
             point = next;
+        }
+        if self.plan.is_some() {
+            return;
         }
         let end = s.positions.len() as u32 - 1;
         for j in 1..sides as u32 - 1 {
@@ -473,6 +505,10 @@ impl Builder<'_> {
         let handedness = side.y * 0.9 + dir.x * 0.27;
         let p = &self.profile;
         let rise = if p.textured { fold * 0.66 } else { fold };
+        if let Some(plan) = &mut self.plan {
+            plan.blade(start, d, side, c.truncate(), width, rise);
+            return;
+        }
         let roll = if p.textured {
             p.twist + 0.39 * handedness
         } else {
@@ -643,13 +679,17 @@ impl Builder<'_> {
                 n * (self.blade_count(26.) + nf * (fork_count + 4 * twig_count))
                     + self.blade_count(42.)
             };
-            let vertices = blades * self.profile.uv.len();
-            let foliage = &mut self.m.foliage;
-            foliage.positions.reserve(vertices);
-            foliage.normals.reserve(vertices);
-            foliage.colors.reserve(vertices);
-            foliage.uv.reserve(vertices);
-            foliage.indices.reserve(blades * self.profile.indices.len());
+            if let Some(plan) = &mut self.plan {
+                plan.reserve(blades);
+            } else {
+                let vertices = blades * self.profile.uv.len();
+                let foliage = &mut self.m.foliage;
+                foliage.positions.reserve(vertices);
+                foliage.normals.reserve(vertices);
+                foliage.colors.reserve(vertices);
+                foliage.uv.reserve(vertices);
+                foliage.indices.reserve(blades * self.profile.indices.len());
+            }
         }
         let angles = if conifer { tiers(seed, n) } else { Vec::new() };
         let phase = self.r.next() * TAU;
@@ -881,12 +921,16 @@ impl Builder<'_> {
             };
         let phase = self.r.next() * TAU;
         let s = &mut self.m.foliage;
-        let vertices = count * (2 * rows + 1);
-        s.positions.reserve(vertices);
-        s.normals.reserve(vertices);
-        s.colors.reserve(vertices);
-        s.uv.reserve(vertices);
-        s.indices.reserve(count * (2 * rows - 1) * 3);
+        if let Some(plan) = &mut self.plan {
+            plan.grass(count, rows, UP + lean, bend, self.leaf * 0.65);
+        } else {
+            let vertices = count * (2 * rows + 1);
+            s.positions.reserve(vertices);
+            s.normals.reserve(vertices);
+            s.colors.reserve(vertices);
+            s.uv.reserve(vertices);
+            s.indices.reserve(count * (2 * rows - 1) * 3);
+        }
 
         // Inspired by upstream tussock.js: younger inner tillers stand tall,
         // older ones have wider roots, arch outwards and dry at the ends.
@@ -911,6 +955,15 @@ impl Builder<'_> {
             let tip = tint
                 .lerp(self.tips, 0.14 + 0.66 * straw)
                 .lerp(self.profile.orange, self.profile.autumn);
+            if let Some(plan) = &mut self.plan {
+                plan.tiller([
+                    root.extend(blade_width).to_array(),
+                    [direction.x, direction.z, rise, sag],
+                    tint.extend(twist).to_array(),
+                    tip.extend(extent.length()).to_array(),
+                ]);
+                continue;
+            }
             for j in 0..=rows {
                 let t = j as f32 / rows as f32;
                 // Quadratic bend starts almost vertically; the derivative
@@ -950,6 +1003,10 @@ impl Builder<'_> {
                     + d * reach * (0.15 + 0.27 * self.r.next());
                 let top = base + stem;
                 let c = self.tips * (0.79 + 0.29 * self.r.next());
+                if let Some(plan) = &mut self.plan {
+                    plan.plume(base, stem, d, c, h, width);
+                    continue;
+                }
                 let k = s.positions.len() as u32;
                 for sign in [-1., 1.] {
                     s.vertex(
@@ -1005,6 +1062,10 @@ impl Builder<'_> {
                     .lerp(self.tips, t * self.leaves.next() * 0.34)
                     .lerp(self.profile.orange, self.profile.autumn)
                     * (0.85 + self.profile.variation * 0.31 * self.leaves.jitter());
+                if let Some(plan) = &mut self.plan {
+                    plan.fan(base, tip, half, c, middle.y);
+                    continue;
+                }
                 let normal = half.cross(tip - base);
                 let k = s.positions.len() as u32;
                 if self.profile.textured {
@@ -1031,6 +1092,10 @@ impl Builder<'_> {
                 let d = radial(phase + TAU * i as f32 / petals as f32);
                 let q = d.cross(UP) * r * 0.36;
                 let end = root + (d + UP * 0.53) * r;
+                if let Some(plan) = &mut self.plan {
+                    plan.petal(root, end, q, self.tips);
+                    continue;
+                }
                 let s = &mut self.m.foliage;
                 let k = s.positions.len() as u32;
                 // Sample the opaque central blade for the flower petals.
@@ -1202,6 +1267,12 @@ impl Builder<'_> {
     }
 }
 pub fn generate(recipe: &Value, lod: u8) -> Model {
+    stream(recipe, lod, None)
+}
+
+// Both output paths consume exactly the same random draws, including the
+// independent foliage stream. Recording skips all per-instance tessellation.
+pub(super) fn stream(recipe: &Value, lod: u8, mut plan: Option<&mut plan::Recorder>) -> Model {
     let item =
         preset_by_name(recipe["species"].as_str().unwrap_or_default()).unwrap_or(&catalog()[0]);
     // Natural specimens do not need a mutable copy of the recipe.
@@ -1217,8 +1288,27 @@ pub fn generate(recipe: &Value, lod: u8) -> Model {
     let seed = p["seed"].as_u64().unwrap_or(334) as u32;
     let lod = lod.min(2) as usize;
     let shape = p["shape"].as_str().unwrap_or("oval");
+    let profile = LeafProfile::new(p, shape, lod);
+    if let Some(plan) = &mut plan
+        && item.kind != "grass"
+    {
+        plan.profile(
+            profile.textured,
+            profile.fold,
+            profile.curl,
+            profile.twist,
+            item.kind == "shrub" && lod == 2,
+            profile.rows.iter().map(|row| {
+                [
+                    row.margin.truncate().extend(row.t).to_array(),
+                    row.vein.truncate().extend(row.span * row.lobe).to_array(),
+                ]
+            }),
+        );
+    }
     let mut b = Builder {
-        profile: LeafProfile::new(p, shape, lod),
+        profile,
+        plan,
         tubes: std::array::from_fn(|_| None),
         reference: num(&item.recipe, "height", h),
         p,

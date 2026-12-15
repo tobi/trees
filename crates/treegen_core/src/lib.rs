@@ -8,6 +8,7 @@ mod conditions;
 mod grow;
 pub mod growth;
 pub mod leaf;
+pub mod plan;
 pub mod preview;
 pub use conditions::HABITS;
 pub use treegen_nodes as nodes;

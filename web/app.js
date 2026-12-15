@@ -1,6 +1,7 @@
 const el = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const mode = params.get("mode");
+const requested = ["webgpu","webgl"].includes(params.get("backend")) ? params.get("backend") : null;
 const chosen = params.get("species") || "English Oak";
 const preset = params.get("shader") || "";
 const number = params.get("seed");
@@ -8,7 +9,7 @@ const initialSeed = /^\d+$/.test(number) && Number(number)<=4294967295 ? Number(
 const detail = ["0","1","2"].includes(params.get("lod")) ? Number(params.get("lod")) : 1;
 const loading = el("loading");
 const canvas = el("treegen");
-let engine, timer, ready = false;
+let backend, engine, timer, ready = false;
 function note(text, progress) {
   el("state").textContent = text;
   el("progress").value = progress;
@@ -20,15 +21,51 @@ function report(error) {
   el("recovery").hidden = false;
   el("quick").hidden = true;
   el("progress").hidden = true;
-  el("state").textContent = engine
+  el("state").textContent = backend==="webgpu"
+    ? "The WebGPU editor could not start. Try WebGL 2 or open the plant viewer."
+    : engine
     ? "The 3D editor could not start. Open the plant viewer to explore and export models."
     : "The WebAssembly download failed. Refresh this page to try again.";
 }
 
-async function loadEngine(lightweight) {
-  const mod = lightweight ? import("./treegen_web.js") : import("./treegen.js");
-  const label = lightweight ? "plant viewer" : "Rust editor";
-  const response = await fetch(lightweight ? "./viewer.bin" : "./engine.bin");
+async function supportsWebGPU() {
+  if (!isSecureContext || !navigator.gpu) return false;
+  let timeout;
+  try {
+    // A browser can expose navigator.gpu while denying adapters. Match
+    // Bevy's preference without allocating a second device or claiming its canvas.
+    if (!document.createElement("canvas").getContext("webgpu")) return false;
+    const adapter = await Promise.race([
+      navigator.gpu.requestAdapter({powerPreference:"high-performance"}),
+      new Promise(resolve=>{timeout=setTimeout(()=>resolve(null),3500)})
+    ]);
+    return !!adapter && adapter.limits.maxTextureDimension2D>=1976;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function supportsWebGL() {
+  try {
+    const probe=document.createElement("canvas").getContext("webgl2");
+    const capable=!!probe && probe.getParameter(probe.MAX_TEXTURE_SIZE)>=1976;
+    probe?.getExtension("WEBGL_lose_context")?.loseContext();
+    return capable;
+  } catch {
+    return false;
+  }
+}
+
+async function loadEngine(backend) {
+  const lightweight=backend==="compact";
+  const prefix=backend==="webgpu" ? "./gpu/" : "./";
+  const label=lightweight ? "plant viewer" : backend==="webgpu" ? "WebGPU editor" : "WebGL 2 editor";
+  const [api,response]=await Promise.all([
+    import(prefix+(lightweight ? "treegen_web.js" : "treegen.js")),
+    fetch(prefix+(lightweight ? "viewer.bin" : "engine.bin"))
+  ]);
   if (!response.ok) throw Error("Missing WASM payload");
   const length = Number(response.headers.get("content-length")) || 0;
   let bytes = 0;
@@ -43,7 +80,6 @@ async function loadEngine(lightweight) {
   })).pipeThrough(new DecompressionStream("gzip"));
   // Compile as the response decompresses. This avoids a second full-size buffer.
   const data = new Response(stream,{headers:{"Content-Type":"application/wasm"}});
-  const api = await mod;
   await api.default({module_or_path:data});
   return api;
 }
@@ -154,6 +190,7 @@ function viewer() {
     const args={species:name,seed:Number(seed.value)>>>0};
     seed.value=args.seed;
     const link=new URLSearchParams({species:name,seed:seed.value,lod:level.value});
+    if(requested)link.set("backend",requested);
     el("growth").hidden=kind!=="tree";
     if(kind==="tree") {
       const years=Math.max(0,Math.min(500,Math.round(Number(age.value)||0)));
@@ -247,19 +284,31 @@ function viewer() {
 
 async function boot() {
   note("Loading botanical editor…",2);
-  if (mode!=="compact") el("quick").hidden=false;
-  const compact = mode==="compact" || (mode!=="editor" && (innerWidth<960 || innerHeight<530));
-  const probe=document.createElement("canvas").getContext("webgl2");
-  const capable=probe && probe.getParameter(probe.MAX_TEXTURE_SIZE)>=1976;
-  probe?.getExtension("WEBGL_lose_context")?.loseContext();
-  if(compact||!capable) el("quick").hidden=true;
+  const compact = mode==="compact" || (!requested && mode!=="editor" && (innerWidth<960 || innerHeight<530));
   const fallback=new URLSearchParams(params);
   fallback.set("mode","compact");
   el("quick").href=el("recover").href="?"+fallback;
-  engine=await loadEngine(compact||!capable);
-  if(compact||!capable){
-    if(!capable) {
-      el("why").textContent="This browser is using CPU rendering. The full editor requires WebGL 2.";
+  backend="compact";
+  if(!compact) {
+    el("quick").hidden=false;
+    if(requested!=="webgl" && await supportsWebGPU()) {
+      backend="webgpu";
+      // A failed Winit launch may own the event loop. Retry in a fresh page.
+      fallback.set("mode","editor");
+      fallback.set("backend","webgl");
+      el("retry-gl").href="?"+fallback;
+      el("gpu-recovery").hidden=false;
+    } else if(supportsWebGL()) {
+      backend="webgl";
+    } else {
+      el("quick").hidden=true;
+    }
+  }
+  canvas.dataset.backend=backend;
+  engine=await loadEngine(backend);
+  if(backend==="compact"){
+    if(!compact) {
+      el("why").textContent="This browser is using CPU rendering. The full editor requires WebGPU or WebGL 2.";
       el("full").hidden=el("graph").hidden=true;
     }
     viewer();return;

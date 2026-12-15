@@ -111,7 +111,10 @@
 <progress id="progress" max="100" value="0" aria-label="Loading editor"></progress>
 <p id="state">Loading botanical editor…</p>
 <a id="quick" href="?mode=compact" hidden>Open lightweight viewer</a>
-<div id="recovery" hidden><a id="recover" href="?mode=compact">Plant viewer</a> · <a href="TreeGen-Rust.zip" download>Download source</a></div>
+<div id="recovery" hidden>
+  <span id="gpu-recovery" hidden><a id="retry-gl" href="?mode=editor&amp;backend=webgl">Try WebGL 2</a> · </span>
+  <a id="recover" href="?mode=compact">Plant viewer</a> · <a href="TreeGen-Rust.zip" download>Download source</a>
+</div>
 </section>
 <noscript>Enable JavaScript and WebAssembly to use TreeGen Studio.</noscript>
 </body>

@@ -3,7 +3,8 @@
 //! alpha threshold follow TreeGen's foliage.js and foliage-mips.js.
 //! The texture modulates the mesh's own seasonal and graph-painted colours.
 use crate::{num, preset_by_name};
-use bevy_math::{Vec2, vec2};
+pub use bevy_math::Vec2;
+use bevy_math::vec2;
 use serde_json::Value;
 use std::f32::consts::PI;
 
@@ -122,16 +123,27 @@ impl Leaf {
     /// A transparent, straight-alpha tile. RGB extends beyond the silhouette to
     /// keep bilinear samples at the margin free of black or white fringes.
     pub fn rgba(&self) -> Vec<u8> {
-        let mut tile = Tile::new(self.vein_width as f32 / 64.);
+        let (width, intensity) = self.venation();
+        let mut tile = Tile::new(width);
+        self.draw(&mut tile);
+        tile.finish(intensity)
+    }
+
+    /// Stroke width multiplier and vein intensity for alternative rasterizers.
+    pub fn venation(&self) -> (f32, f32) {
+        (self.vein_width as f32 / 64., self.veins as f32 / 255.)
+    }
+
+    /// Replay the vector paths directly, without allocating or sampling a tile.
+    pub fn draw(&self, tile: &mut impl LeafCanvas) {
         match self.form {
-            Form::Oak | Form::PointedOak => self.oak(&mut tile),
-            Form::Maple => self.maple(&mut tile),
+            Form::Oak | Form::PointedOak => self.oak(tile),
+            Form::Maple => self.maple(tile),
             Form::Compound | Form::Palmate | Form::Pine | Form::Scale | Form::Needle => {
-                self.spray(&mut tile)
+                self.spray(tile)
             }
-            _ => self.simple(&mut tile),
+            _ => self.simple(tile),
         }
-        tile.finish(self.veins as f32 / 255.)
     }
 
     /// Packed RGBA8 mips from 256×256 to 1×1, preserving alpha-test coverage.
@@ -178,7 +190,7 @@ impl Leaf {
         data
     }
 
-    fn simple(&self, tile: &mut Tile) {
+    fn simple(&self, tile: &mut impl LeafCanvas) {
         let base = match self.form {
             Form::Birch | Form::Round => 0.115,
             _ => 0.056,
@@ -224,7 +236,7 @@ impl Leaf {
         tile.stem();
     }
 
-    fn oak(&self, tile: &mut Tile) {
+    fn oak(&self, tile: &mut impl LeafCanvas) {
         let pointed = self.form == Form::PointedOak;
         let lobes = self.ribs as f32;
         let gap = 0.742 / lobes;
@@ -280,7 +292,7 @@ impl Leaf {
         tile.stem();
     }
 
-    fn maple(&self, tile: &mut Tile) {
+    fn maple(&self, tile: &mut impl LeafCanvas) {
         // Each lobe has its own blade, shoulder teeth and radiating ribs.
         // Adjacent blades meet exactly at a sinus. Pulling the sinuses
         // inward produces the narrower seven-fingered Japanese maple.
@@ -354,7 +366,7 @@ impl Leaf {
         tile.stem();
     }
 
-    fn spray(&self, tile: &mut Tile) {
+    fn spray(&self, tile: &mut impl LeafCanvas) {
         let palm = self.form == Form::Palmate;
         let needles = matches!(self.form, Form::Pine | Form::Needle | Form::Scale);
         let pine = self.form == Form::Pine;
@@ -451,7 +463,9 @@ impl Tile {
             width,
         }
     }
+}
 
+impl LeafCanvas for Tile {
     /// Even-odd filling at four times the resolution along each axis.
     fn fill(&mut self, polygon: &[Vec2]) {
         let mut lo = GRID;
@@ -519,7 +533,18 @@ impl Tile {
             }
         }
     }
+}
 
+/// Canvas coordinates are normalized to the leaf tile. Fills use even-odd
+/// winding within a path and union between paths. The tapered stroke radii
+/// are in texels, before applying the width returned by [`Leaf::venation`].
+pub trait LeafCanvas {
+    fn fill(&mut self, polygon: &[Vec2]);
+    fn stroke(&mut self, a: Vec2, b: Vec2, r0: f32, r1: f32, strength: f32);
+}
+
+impl<T: LeafCanvas> Details for T {}
+trait Details: LeafCanvas {
     fn stem(&mut self) {
         self.fill(&[
             vec2(0.489, 0.),
@@ -584,7 +609,9 @@ impl Tile {
         }
         self.fill(&outline);
     }
+}
 
+impl Tile {
     fn finish(self, veins: f32) -> Vec<u8> {
         let mut pixels = Vec::with_capacity(SIZE * SIZE * 4);
         for i in 0..SIZE * SIZE {

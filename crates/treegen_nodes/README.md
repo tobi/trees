@@ -1,6 +1,6 @@
 # treegen_nodes
 
-A renderer-independent CPU evaluator for version 1 TreeGen shader graphs. It requires only serde and serde_json. Graphs can be compiled once and reused for many meshes. Compilation validates node IDs, stages, socket types, parameter types and ranges, profile dependencies, missing inputs and cycles. It emits typed operations with integer register references. No strings are parsed or memory allocated inside the vertex loop.
+A renderer-independent compiler, WGSL generator and CPU evaluator for version 1 TreeGen shader graphs. It requires only serde and serde_json. Graphs can be compiled once and reused for many meshes. Compilation validates node IDs, stages, socket types, parameter types and ranges, profile dependencies, missing inputs and cycles. It emits typed operations with integer register references. No strings are parsed or memory allocated inside the vertex loop.
 
 ```rust
 let graph = treegen_nodes::Graph::compile(&serde_json::json!("sakura")).unwrap();
@@ -11,6 +11,8 @@ graph.apply(true, 1.0, &mut p, &mut n, &mut rgba, &[[0.5, 0.5]]);
 ```
 
 Use the same maximum positive Y as the height span for both surfaces. Pass true for leaves and false for bark. Positions, unit normals, linear RGBA colours and UVs must have matching lengths. Apply to the original mesh once per change to avoid compounding a deformation.
+
+`Graph::wgsl()` produces typed WGSL helpers from the same validated registers. It returns `None` for a connected opacity output, which needs blending. Pass the ordered light fields from `Graph::gpu_fields()` to the renderer. The [compute integration](../treegen_render/src/gpu/graph.rs) binds the vertex data and dispatches the generated code. Only numerical settings from validated operations are included in WGSL. Node IDs, labels and user strings stay in the editor.
 
 The input can be null, false, a preset slug or a graph. For an editable graph clone `treegen_nodes::preset("gale").unwrap()`. See [presets.json](presets.json) for all nine recipes and [schema.json](schema.json) for sockets and parameter defaults. This custom graph bends the top of the tree along X by 20 percent of its height.
 

@@ -18,6 +18,7 @@ mod ink;
 mod modes;
 mod profiler;
 pub(crate) mod soil;
+mod vegetation;
 use board::{Board, Cmd};
 use graph::{Param, graph};
 use treegen_render::timing;
@@ -37,6 +38,7 @@ impl Plugin for StudioPlugin {
             .add_plugins((
                 board::GraphPlugin,
                 modes::ModesPlugin,
+                vegetation::VegetationPlugin,
                 atlas::AtlasPlugin,
                 soil::SoilPlugin,
                 timing::TimingPlugin,

@@ -1,6 +1,6 @@
 # TreeGen for Bevy
 
-A Rust workspace for growing, rendering and exporting procedural plants. The editor runs on the desktop and as a Bevy WebGL 2 application. A second, much smaller WebAssembly module lets you embed the generator without the editor. Both use the same Rust geometry, node evaluator and GLB writer. This is a partial port of [TreeGen Studio 2.15.0](https://github.com/SamG-Coder/ProcThreeTree/tree/bab6219ecce28b774a1096cab95cd4c7b350b0dd).
+A Rust workspace for growing, rendering and exporting procedural plants. The Bevy editor runs on desktop, WebGPU and WebGL 2. A smaller WebAssembly viewer embeds the CPU generator and GLB writer. This is a partial port of [TreeGen Studio 2.15.0](https://github.com/SamG-Coder/ProcThreeTree/tree/bab6219ecce28b774a1096cab95cd4c7b350b0dd).
 
 ![The English Oak in the native editor](Studio.png)
 
@@ -10,11 +10,27 @@ Use current stable Rust and Cargo. The tested toolchain was Rust 1.100.1 on Debi
 
 ```sh
 cargo run --locked --release -- --species "English Oak" --seed 42
+cargo run --locked --release -- --species "English Oak" --seed 42 --lod 0 --view profile
+cargo run --locked --release -- --view trackside
 cargo run --locked --release --example grove
 cargo test --locked --workspace
 ```
 
-The separate Linux executable is a stripped development build. Run it with `./treegen` from its folder. On a shared machine run it from a writable working directory so you can save your work.
+For a prebuilt Linux executable, run `./treegen` from a writable working directory. The editor saves files there by default.
+
+### Choosing a renderer
+
+The native app automatically uses GPU compute when the adapter supports compute shaders, indirect execution and the required storage limits. Set `TREEGEN_BACKEND=legacy` to force the Bevy mesh path in both Studio and Trackside. Leave it unset to restore automatic selection. Check the status bar in Studio, the **Frame timing** badge in Profiler or the Trackside HUD to see which path is active.
+
+| Path | Work when a recipe changes | Work for each camera |
+| --- | --- | --- |
+| GPU compute | Rust resolves growth, walks the seeded branches, prepares ring and blade records, and supplies bark parameters and leaf outlines. WGSL expands the indexed mesh, generates material tiles and mipmaps, and bakes distant cards for adaptive groups. | Compute culls placements, selects detail for adaptive groups and writes indirect draw arguments. Vertex and fragment shaders handle wind, lighting, canopy shadows and rendering. |
+| Bevy meshes | Rust builds meshes and material maps, including any shader graph effects. Equal recipes and LODs can reuse cached assets. | Bevy draws the mesh entities with GPU wind and standard lighting. Trackside uses Bevy visibility ranges. |
+| Compact viewer | Rust generates the model and textures in WebAssembly. | The CPU rasterizes an image when the view changes. |
+
+The editor selects the path per prototype. The compute path supports trees, bamboo, plantation plants, shrubs and grass including snow, moss and uprooted variants subject to buffer limits. All nine shader presets can run on compute. Graphs with a connected opacity output, unsupported species such as rocks and models outside those limits use Bevy meshes. A forest can contain both paths. The GPU path retains its buffers across camera, sun and wind changes. Drawing never requires reading vertices or visibility lists back to the CPU.
+
+CPU work also includes ECS updates, recipe editing, forest layout and age progression. Exports, the editable five-map impostor atlas, the compact viewer and the standalone CPU benchmark use the Rust generator even on a compute-capable device.
 
 ## WebAssembly
 
@@ -27,12 +43,18 @@ cargo install --locked wasm-bindgen-cli --version 0.2.130
 node web/check.mjs dist --catalog
 ```
 
-Serve the contents of `dist/` over HTTPS with a static file server. Preserve `snippets/` and `assets/`. The two .bin files are gzip streams. Serve them as binary files without adding a Content-Encoding header. The loader decompresses them with DecompressionStream. No Node server or backend is needed at runtime.
+`build-web.sh` builds the editor twice. The default Cargo feature selects WebGL 2 for wasm32. The second build uses `--no-default-features --features webgpu`. Both produce `treegen.wasm` in the same Cargo target directory, so the script packages each one before building the next. It also builds `treegen_web` for the compact viewer.
+
+To distribute the application without the Rust workspace ZIP, run `TREEGEN_BUNDLE_SOURCE=0 ./build-web.sh dist-public` with a fresh output directory. That build omits the source download from the editor, viewer and recovery screen. A web client always receives the compiled WebAssembly and supporting files.
+
+Serve the contents of `dist/` over HTTPS or use `python3 -m http.server 8000 --directory dist` and open `http://localhost:8000/` for local testing. Keep `gpu/`, both `snippets/` directories and `assets/` in place. The loader fetches one of `gpu/engine.bin`, `engine.bin` and `viewer.bin`. Serve these gzip streams as binary files without a `Content-Encoding` header. The loader decompresses them with `DecompressionStream`. No application server is required.
+
+On larger displays the loader probes WebGPU in a secure context, then tries WebGL 2 if the probe fails. WebGL 2 runs the full editor with the Bevy mesh path. If WebGPU initialization fails after launch, the recovery links let you retry with WebGL 2 or open the compact viewer.
 
 - Link to a specimen with `?species=English+Oak&seed=42&shader=sakura&lod=1`. A shader link opens the Nodes canvas. Try `?mode=editor&view=leaves&lod=0` to inspect the crown or `?mode=editor&view=profile` for performance tests. Other entry points include `?view=forest&species=Red+Maple&count=24`, `?view=impostor` and `?age=25&site=valley`.
-- The main page loads the desktop editor on larger screens with WebGL 2. Use `?mode=editor` to request it on a smaller display.
-- The compact viewer loads automatically on small screens or without WebGL 2. Use `?mode=compact` to force it. Drag or use arrow keys to rotate. Search species, change the seed, age, growing site, shader or resolution and download JSON, a transparent PNG or GLB.
-- Browser files stay local. Open selects a JSON recipe and Save downloads one. Export can also download OBJ, GLB, a ZIP with all three levels and the recipe, a forest GLB, an impostor ZIP or the Rust workspace. The browser controls filenames and save location.
+- Use `?mode=editor` to request the editor on a smaller display. Use `?backend=webgpu&view=trackside` to prefer WebGPU or `?backend=webgl&view=trackside` to skip WebGPU. Both backend options request the editor. The WebGPU preference still allows fallback when an adapter is unavailable.
+- The compact viewer loads by default below 960 pixels wide or 530 pixels high, or when neither editor backend is available. Use `?mode=compact` to force it. Drag or use arrow keys to rotate. Search species, change the seed, age, growing site, shader or resolution and download JSON, a transparent PNG or GLB.
+- Browser files stay local. Open selects a JSON recipe and Save downloads one. Export can also download OBJ, GLB, a ZIP with all three levels and the recipe, a forest GLB, an impostor ZIP or the Rust workspace when bundled. The browser controls filenames and save location.
 - For standalone integration, import the generated `treegen_web.js`, initialize it with the decompressed viewer module, and use `species()`, `styles()` and `new Specimen(recipeJSON, lod)`. Each specimen provides `triangles()`, `rgba(size, yaw, pitch)`, `rgba_zoom(size, yaw, pitch, zoom)`, `recipe()` and `glb()`. Call `free()` when done. See [web/check.mjs](web/check.mjs) for an executable example.
 
 ## Editor
@@ -50,13 +72,15 @@ Choose **Trees**, **Shrubs** or **Grass** above the library list. Tree age range
 
 ![The oak crown viewed up close in Bevy](LeafDetail.png)
 
-Press **L** or choose **Inspect leaves** to frame a point on the outer crown. Scroll to move closer and press **F** to return. For supported species, adjust fold, tip curl, twist, veins and backlighting. Fine uses curved blades and smoother wood geometry. Leaf shapes include lobed oak, maple, toothed broadleaf, leaflets and needle sprays. Species with the same shape can share a procedural 256 px tile. Its alpha mip chain preserves coverage as the leaves recede. The compact viewer also redraws the geometry when you zoom.
+Press **L** or choose **Inspect leaves** to frame a point on the outer crown. The editor can find it from the compact GPU plan without reading back geometry. Scroll to move closer and press **F** to return. For supported species, adjust fold, tip curl, twist, veins and backlighting. Fine uses curved blades and smoother wood geometry. Leaf shapes include lobed oak, maple, toothed broadleaf, leaflets and needle sprays. Each GPU group shares a pair of 256 px tiles across its placements. The foliage mip chain preserves alpha coverage as the leaves recede. The compact viewer also redraws the geometry when you zoom.
 
 **Materials → Inspect bark** frames the trunk. Change Pattern, Grain scale, Weathering, Ridges and Bark detail. Setting Bark detail to zero disables the texture. The same seamless tile modulates vertex colour on the GPU, in the compact CPU viewer, in impostor captures and in exported GLB materials. The shader graph can still tint the bark.
 
 Shrub controls include stem count and width. Grass uses a tuft of bent blades with editable count and width. Try Blue Blossom and Blue Fescue.
 
 ### Nodes
+
+The node compiler validates wiring and parameter types in Rust, then lowers reachable operations to WGSL. Compute passes find the height span, resize blades around their stems, build a voxel density grid for sky and canopy light, and apply the graph to the packed vertices. Lighting fields reuse scratch space. Roughness and metallic are stored in the spare colour and normal channels. The CPU export path averages each of those properties per surface. Quantization can affect high contrast colour steps. Graphs that wire opacity use Bevy materials for blending.
 
 ![Editing the Cherry blossom preset on an English Oak](Nodes.png)
 
@@ -67,7 +91,7 @@ Shrub controls include stem count and width. Grass uses a tuft of bent blades wi
 
 ### Forest
 
-![A maple stand with a trail and two ground cover layers](Forest.png)
+![A mixed stand of trees with a trail and two ground cover layers](Forest.png)
 
 Choose the primary species, the number of main plants, species mix, spacing and grouping. **Use library filter** restricts companion species to the current search results. **Walking trail** reserves a winding corridor. Shrubs and grass have independent density controls. Scroll the inspector down for growth controls. The stand clock ages trees without relocating them or changing ground cover.
 
@@ -77,26 +101,28 @@ Choose the primary species, the number of main plants, species mix, spacing and 
 
 ![Red Maple ring capture](Impostor.png)
 
-Bake 4, 8 or 16 views at a fixed elevation. Choose a tile size of 128, 256 or 512 pixels. **Atlas** shows the complete ring. Select a tile to enlarge it, then select it again to return. **Billboard** draws the nearest azimuth on a camera-facing quad. Switch to **Mesh** to compare at the same angle. The billboard uses unlit albedo with alpha testing. It works best near the elevation used for the bake.
+Bake 4, 8 or 16 views at a fixed elevation. Choose a tile size of 128, 256 or 512 pixels. **Atlas** shows the complete ring. Select a tile to enlarge it, then select it again to return. **Billboard** draws the nearest azimuth on a camera-facing quad. Switch to **Mesh** to compare at the same angle. The billboard uses unlit albedo with alpha testing. It works best near the elevation used for the bake. The vertex shader chooses the tile and faces the quad separately for every camera, so a driver and mirror can see different sides of the same tree.
 
-**Export atlas ZIP** writes albedo, object-space normals, coverage, depth and roughness PNGs, plus `metadata.json` and `recipe.json`. Camera bases, pivot, UV rectangles and depth scale are in the metadata. Changing the displayed map or tile reuses the capture. Native baking runs in a compute task. WebAssembly baking runs on the browser's main thread.
+**Export atlas ZIP** writes albedo, object-space normals, coverage, depth and roughness PNGs, plus `metadata.json` and `recipe.json`. Camera bases, pivot, UV rectangles and depth scale are in the metadata. Changing the displayed map or tile reuses the capture. The editor bakes these maps on a CPU worker on desktop and on the browser's main thread on the web. Trackside creates its own eight-view colour atlas directly on the GPU when compute is available.
 
 ### Profiler
 
 ![The native profiler measuring an oak with a software Vulkan adapter](Profiler.png)
 
-The [example frame sweep](examples/software-sweep.json) above used Mesa lavapipe, a software Vulkan renderer. It demonstrates the capture format on a CPU-only host. The separate CPU table below uses an isolated headless run. For hardware results run the sweep on your target GPU.
+The [example frame sweep](examples/software-sweep.json) used Mesa lavapipe, a software Vulkan renderer. It illustrates the Bevy mesh path on a CPU-only host. New reports include GPU group costs and separate vegetation timestamps. For hardware results run the sweep on your target GPU.
 
 Choose **Profiler** from Plant or Forest. The live preview is the scene Bevy actually draws to a separate image. The camera feeds the smaller preview without changing the size of the measured render. Drag to orbit, scroll to zoom and press F to reset. Choose Plant to compare mesh detail, or Forest to test the current stand including grass and shrubs at Low.
 
 - **Run sweep** renders the same view at 1280 × 720, 1920 × 1080 and 2560 × 1440. Each size gets eight warm-up frames and 48 timed intervals. Keep the window in the foreground. Moving the camera, changing the configuration or resizing the window clears the comparison. Click a resolution to inspect it live.
 - **Mean ms** and **P95 ms** use Bevy real time between frames. The 95th percentile is the nearest rank. FPS is 1,000 divided by mean milliseconds. The live readout covers the latest 120 intervals at most. UI, simulation in this editor, driver stalls, vsync and display waits affect these numbers. The percentage is the mean divided by the full target frame interval. Changing the FPS target only changes this comparison.
-- **GPU ms** averages fresh timestamp pairs around Bevy's camera graph. The span includes shadows, the offscreen view and editor UI. It excludes presentation and work outside that graph. Results arrive asynchronously. WebGL 2 and devices without encoder timestamps show a dash and export null. A software Vulkan adapter can provide timestamps even though it uses the CPU.
-- **Generation** times procedural geometry and graph evaluation. **CPU prep** includes generation, map lookup or creation, conversion and registration in Bevy assets. Both report the original preparation for each distinct prototype. Cache hits reflect the last plant requests. Asset bytes count distinct mesh and texture handles, including mip levels. These are payload sizes and exclude driver overhead, temporary buffers and unused cache entries. Geometry counts include every placement before culling. Parts count surfaces, separate from draw calls.
+- **GPU ms** averages fresh timestamp pairs around Bevy's camera graph. It includes shadows, the offscreen view and editor UI, and excludes presentation and work submitted outside that graph. **Plant ms** is the portion spent culling, selecting LOD, rendering canopy shadows and issuing indirect vegetation draws. Bevy mesh draws have no separate plant timestamp. Results arrive asynchronously. Browser builds and devices without timestamp support show a dash for unavailable timings and export `null`. A software Vulkan adapter can provide timestamps even when it runs on the CPU.
+- **CPU plan** measures preparation of compact geometry and placement records for the active GPU groups. **Upload** counts these records in MiB. **GPU build** sums the original GPU expansion and material generation times of the active prototypes once timestamps arrive. These costs describe creating the scene. The sweep measures frames after warm-up.
+- On the Bevy mesh path, **Generation** times procedural geometry and graph evaluation. **CPU prep** includes generation, map lookup or creation, conversion and registration in Bevy assets. Both report the original preparation for each distinct prototype. Cache hits reflect the last plant requests.
+- **Mesh data** and **Textures** count each shared asset once, including texture mipmaps. Expanded GPU meshes use 24-byte vertices and 4-byte indices. Placement records use 32 bytes each. Payload sizes exclude driver overhead, temporary buffers and unused cache entries. Triangle and vertex counts include every placement before culling. Parts count surfaces separately from draw calls.
 - **Run CPU test** measures the selected plant alone at all three LODs, even while viewing a forest. The test measures fresh mesh generation, fresh texture generation and orthographic CPU rendering of the prepared mesh at four square sizes. Each operation gets one warm-up followed by three samples. The table shows medians. The native build uses Bevy's async compute pool. The browser runs one operation per step, so large meshes can still stall a frame.
-- **Save report** writes `<name>-profile.json` with the recipe, renderer, camera, asset costs, completed rows, sample counts and measurement methods. Run both tests for the full report. Desktop saves replace the same filename. Use a unique name for each run.
+- **Save report** writes `<name>-profile.json` with the recipe, renderer, camera, asset costs, completed rows, sample counts and measurement methods. Check `vegetation_renderer` for the active path. In mixed forests, `assets` includes total geometry plus the Bevy mesh preparation costs and `gpu_groups` breaks out GPU counts, upload sizes, `cpu_plan_ms` and `gpu_build_ms`. Each measured row includes `vegetation_ms` and `vegetation_samples`. Run both tests for the full report. Desktop saves replace the same filename.
 
-For repeatable CPU tests, close other workloads and run the CLI. It accepts 1 to 15 samples. Keep the build profile, machine, recipe and seed fixed when comparing versions.
+Use `--view profile` to measure a live render. For repeatable CPU tests, close other workloads and run the headless `--profile` command. It accepts 1 to 15 samples. Keep the build profile, machine, recipe and seed fixed when comparing versions.
 
 ```sh
 cargo run --locked --release -- --species "English Oak" --seed 334 --profile oak.json --samples 5
@@ -111,13 +137,47 @@ This [sample CPU report](examples/English-Oak-profile.json) used an English Oak,
 | Balanced | 157,181 | 9.00 | 5.75 | 27.61 | 19.83 | 40.13 | 107.07 | 338.94 |
 | Low | 34,820 | 2.14 | 1.37 | 25.55 | 8.23 | 21.05 | 63.46 | 220.95 |
 
-For a racing sim, prepare a small set of variants before entering the track and share their assets. A new seed that uses the same bark and leaf tiles can reuse the textures. At 120 FPS the entire simulation and renderer have 8.33 ms per frame. Compare identical camera paths with vegetation enabled and disabled on target hardware to isolate its incremental cost. Include shadows, mirrors and worst-case corners with overlapping foliage. Check the slow frames as well as the average. Neither the CPU preview table nor the editor's total frame interval predicts lap performance.
+For a racing sim, prepare a small set of variants before entering the track and share each prototype across many placements. At 120 FPS the entire simulation and renderer have 8.33 ms per frame. Compare identical camera paths with vegetation enabled and disabled on target hardware to isolate its incremental cost. Include shadows, mirrors and worst-case corners with overlapping foliage. Check the slow frames as well as the average. The CPU preview and editor measurements alone cannot predict lap performance.
 
 ### Trackside example
 
+![The fixed driver view with GPU-rendered oak and maple trees](Trackside.png)
+
 Open `?mode=editor&view=trackside`, run `./treegen --view trackside` or build `cargo run --locked --release --example trackside` for a moving-camera comparison with 224 roadside oaks and maples. Hold **Space** for a fixed view, toggle **V** to hide or restore the trees and hold **Down** to reduce speed from 144 to 36 km/h. Wait for the frame window to fill after each switch. The HUD uses the same `treegen_render::timing::{TimingPlugin, Timing}` as the profiler. Visibility changes keep assets and entity systems resident, so this comparison focuses on drawing the trees.
 
-This fixed demonstration scene is independent of your editor recipe. See [TracksidePlugin](src/trackside.rs). The example uses Bevy `VisibilityRange` on each generated mesh child. Dithered transitions blend Fine into Balanced over 18–23 m, Balanced into Low over 42–52 m and Low into an eight-view impostor over 86–102 m. Cards fade out by 220 m. These are example distances for a single driver camera. Tune them to your display, field of view and tree dimensions. The demo builds all levels and bakes the rings at startup. Production tracks can bake ahead of time. The unlit cards face one camera, so mirror views need separate treatment.
+This demonstration scene is independent of your editor recipe. [TracksidePlugin](src/trackside.rs) uses two adaptive GPU groups, one for English Oak and one for Red Maple. Each shares three meshes and an eight-view atlas of 128 px tiles baked from the Low mesh at startup. Each 3D view gets its own frustum test, LOD selection, shadow pass and card orientation. The Bevy mesh path uses `VisibilityRange` on generated children and CPU-baked atlases with shader-oriented cards.
+
+Dithered transitions blend Fine into Balanced over 18–23 m, Balanced into Low over 42–52 m and Low into a card over 86–102 m. Cards fade out over 190–220 m. The demo includes one driver camera. Additional views, such as mirrors, incur their own rendering costs. Tune the distances in [cull.wgsl](crates/treegen_render/src/gpu/cull.wgsl) and the fallback margins in [trackside.rs](src/trackside.rs) for your display, field of view and tree dimensions.
+
+#### Native track benchmark
+
+Set `TREEGEN_BENCH` to a JSON output path when launching the main binary with `--view trackside`. This opens a window, fixes the camera at the same point on the bend, writes the report and exits. Use a different filename for each run. The standalone `--example trackside` runs the interactive scene without the capture plugin.
+
+```sh
+cargo build --locked --release --bin treegen
+TREEGEN_BENCH=track-auto.json target/release/treegen --view trackside
+TREEGEN_BACKEND=legacy TREEGEN_BENCH=track-mesh.json target/release/treegen --view trackside
+TREEGEN_WARMUP=60 TREEGEN_FRAMES=600 TREEGEN_BENCH=track-long.json target/release/treegen --view trackside
+```
+
+Use `TREEGEN_UNCAPPED=1` on native builds to request `AutoNoVsync` when testing above the display refresh rate. The selected presentation mode is written into each capture. Keep the default for a test with ordinary display pacing.
+
+The default capture requests 12 warm-up frames and records 60 intervals. `TREEGEN_WARMUP` accepts a nonnegative integer and `TREEGEN_FRAMES` a positive integer. A timing reset can extend warm-up. Leave the controls untouched and keep window size, display settings and driver fixed for comparable runs.
+
+The [capture system](src/track_bench.rs) records the selected `backend` (`gpu` or `legacy`), adapter and driver, physical resolution, camera, raw frame intervals, mean, nearest-rank P95 and FPS. Check the backend before comparing runs because automatic selection can fall back. `gpu_camera_graph_ms` includes the HUD. `gpu_vegetation_ms` measures the nested GPU vegetation pass when available. Each GPU mean is weighted by fresh timestamp samples. `gpu_build_ms` reports initial GPU mesh expansion and baking separately.
+
+#### Reproducible software-renderer comparison
+
+The captures below use the same bend, 224 placements, Fifo display pacing and a fixed 1440 × 900 camera. This four-core Linux container renders Vulkan through Mesa lavapipe on the CPU. Both development builds use optimized procedural and renderer crates and debug assertions. Runs were separate, with 28 warm-up frames to allow the road shaders to load and 16 recorded intervals. With 16 samples, nearest-rank P95 equals the slowest frame.
+
+| Build | Mean frame | P95 | Camera graph | Vegetation pass |
+| --- | ---: | ---: | ---: | ---: |
+| [Original Bevy meshes](examples/track-legacy.json) | 1,455.56 ms | 1,649.15 ms | 1,410.79 ms | unavailable |
+| [Compute and indirect draws](examples/track-gpu.json) | 522.40 ms | 654.92 ms | 498.73 ms | 378.01 ms |
+
+Mean frame time fell by **64.1%** in this scene. The baseline is the original mesh renderer at `392b9e0` with the fixed-camera recorder added. The current legacy switch also includes the newer per-view billboard shader. The comparison includes changes in lighting, shadows, instancing and culling. It cannot isolate any one optimization. Performance on a discrete GPU, including whether the full simulation fits in 8.33 ms, requires measurements on that hardware. For track integration use a release build and repeat the capture with hundreds of frames at representative cameras.
+
+For an English Oak at Fine detail (seed 334), the same 524,420 vertices and 590,544 triangles use **18.76 MiB** of packed vertices and indices versus **30.76 MiB** of standard mesh attributes. The geometry upload is **2.40 MiB** of compact records and placement data. These figures exclude material inputs, textures, transient buffers, draw lists and the driver's own allocations.
 
 ## Headless workflow
 
@@ -135,7 +195,7 @@ cargo run --locked -- --species "Red Maple" --set trees=40 --set grass=0.7 --for
 cargo run --locked -- --species "Red Maple" --set views=8 --set tileSize=256 --atlas maple.zip
 ```
 
-Use `--view tree|leaves|shader|forest|impostor|profile` to open a desktop workspace. The site names are `default`, `ridge`, `loam`, `valley`, `slope` and `peat`.
+Use `--view tree|leaves|shader|forest|impostor|profile|trackside` to open a desktop workspace. The site names are `default`, `ridge`, `loam`, `valley`, `slope` and `peat`.
 
 GLB uses two-sided PBR materials, normals, linear vertex colours, UVs and indexed triangles. Its node extras contain the resolved recipe. Textured foliage uses embedded RGBA PNGs with an alpha cutoff of 0.43 for opaque blades. Translucent styles use blending. Standalone OBJ falls back to geometric outlines because it lacks the material textures. OBJ stores vertex colours using the common RGB extension. Some OBJ readers ignore these colours. Models are static. Preview wind, camera and lighting are excluded.
 
@@ -143,9 +203,9 @@ GLB uses two-sided PBR materials, normals, linear vertex colours, UVs and indexe
 
 | Crate | Purpose |
 | --- | --- |
-| [treegen_core](crates/treegen_core) | Catalog, recipe resolution, seeded generation, indexed CPU geometry, CPU preview. Uses Bevy math and colour types without a rendering engine. |
-| [treegen_nodes](crates/treegen_nodes) | Validated shader graphs and typed CPU operations. Only depends on serde and serde_json. |
-| [treegen_render](crates/treegen_render) | Bevy 0.17 plugin, mesh conversion, plant and stand entities, growth clocks, shared assets, camera-facing impostors and GPU wind. |
+| [treegen_core](crates/treegen_core) | Catalog, recipe resolution, seeded generation, compact GPU plans, indexed CPU geometry and CPU preview. Uses Bevy math and colour types without a rendering engine. |
+| [treegen_nodes](crates/treegen_nodes) | Validated shader graphs, WGSL emission and a typed CPU evaluator. Only depends on serde and serde_json. |
+| [treegen_render](crates/treegen_render) | Bevy 0.17 plugins for GPU compute, indirect drawing, mesh conversion, plant and stand entities, growth clocks, per-view impostors and timing. |
 | [treegen_export](crates/treegen_export) | GLB, OBJ, JSON and native multi-file export. No window or GPU required. |
 | [treegen_forest](crates/treegen_forest) | Seeded placement, species palettes, trail clearance, ground cover and shared-mesh GLB export. |
 | [treegen_impostor](crates/treegen_impostor) | CPU orthographic ring capture, multisample coverage, five texture maps and metadata. |
@@ -153,10 +213,44 @@ GLB uses two-sided PBR materials, normals, linear vertex colours, UVs and indexe
 
 The root package hosts the desktop and web editors, CLI and compatibility re-exports. Keep the sibling crates together when using Cargo path dependencies. See [examples/grove.rs](examples/grove.rs) for a scene importing the renderer and generator directly.
 
+### GPU rendering in a Bevy app
+
+Register `treegen_render::gpu::GpuVegetationPlugin` and `treegen_render::TreePlugin` after `DefaultPlugins`. Add a 3D camera, a light for conventional meshes and a startup system like the following. By `Startup`, `GpuScene::supported` reflects adapter support and the native backend override. Use one group for all placements of the same prototype.
+
+```rust
+use bevy::prelude::*;
+use treegen_render::{Plant, gpu::{GpuScene, Group, Placement}};
+
+fn roadside(mut commands: Commands, mut scene: ResMut<GpuScene>) {
+    let recipe = treegen_core::resolve(serde_json::json!({
+        "species": "English Oak", "seed": 42
+    })).unwrap();
+    let positions = [Vec3::new(6., 0., -12.), Vec3::new(6., 0., -28.)];
+    if scene.supported {
+        let placements = positions.map(|p| Placement::new(p, 0., 1.)).to_vec();
+        if let Some(group) = Group::adaptive(&recipe, placements) {
+            scene.track = true;
+            scene.groups.push(group);
+            return;
+        }
+    }
+    for p in positions {
+        commands.spawn((Plant::new(recipe.clone(), 1), Transform::from_translation(p)));
+    }
+}
+```
+
+- `Placement::new` takes a world position in metres, yaw in radians and a positive uniform scale. `Group::adaptive` builds all three levels and a distant card. For a single detail level use `Group::fixed(&recipe, lod, placements)` as Studio does. Either constructor can return `None`. The example falls back to Balanced meshes. [Trackside](src/trackside.rs) demonstrates a fallback with all levels and cards.
+- Retain the returned `Arc<Group>` while the recipe and placements are unchanged. Replacing a group requests a new build. Set `scene.enabled` to hide or restore all groups while retaining buffers. Set `scene.sun` to the world direction toward the light and `scene.wind` to the wind strength. These values are independent of Bevy lights and the `Wind` resource used by mesh entities.
+- The [render node](crates/treegen_render/src/gpu/renderer.rs) runs after the opaque pass for each 3D view. The custom lighting model uses a canopy shadow map and a flat ground receiver near Y = 0. `scene.track` enables distance fog and moves the shadow region ahead of the camera. The studio default centres the shadow region at the origin. Arbitrary terrain and other Bevy meshes do not receive this custom shadow map.
+- `group.upload_bytes()` counts compact geometry and placements. `group.mesh_bytes()` counts all expanded mesh levels. `scene.gpu_build_ms()` returns the sum of GPU build times when all active groups have reported native timestamps. Add `treegen_render::timing::TimingPlugin` for rolling frame and camera statistics.
+
+### Bevy mesh entities
+
 ```rust
 use bevy::prelude::*;
 use treegen_core::resolve;
-use treegen_render::{Plant, TreePlugin, Wind};
+use treegen_render::Plant;
 
 fn plant(mut commands: Commands) {
     let recipe = resolve(serde_json::json!({
@@ -188,15 +282,19 @@ fn stand(mut commands: Commands) {
 }
 ```
 
-`GrowthSet` advances clocks. `ForestSet` propagates stand changes to its Plant children before `PlantRenderSet` updates mesh handles. Children retain their identities as the stand ages. A standalone scene can omit the editor and use these plugins independently. For distant plants, install `treegen_render::impostor::ImpostorPlugin` and spawn clones of an `Impostor` component created from an atlas. Its texture, material and view meshes are shared. The highest-order active 3D camera determines the frame.
+`GrowthSet` advances clocks. `ForestSet` propagates stand changes to its `Plant` children before `PlantRenderSet` updates mesh handles. Children retain their identities as the stand ages. A standalone scene can omit the editor and use these plugins independently.
 
-Query `&treegen_render::PlantCost` on each Plant entity after `PlantRenderSet`. Its `parts` contain asset IDs and logical sizes. Deduplicate those IDs to estimate a stand's payload. The component updates on a rebuild or cache lookup and is removed with Plant. The reusable `treegen_render::bench` module exposes both blocking and incremental CPU tests. In the editor, `ProfilerPlugin` coordinates typed Bevy messages, image targets and asset queries. `TimingPlugin` collects clock samples and adds native render graph nodes around the camera driver.
+Installing the GPU plugin leaves existing `Plant` entities on the mesh path until you supply groups. [Studio's integration](src/studio/vegetation.rs) runs after `ForestSet` and before `PlantRenderSet`. It creates groups from changed recipes and placements, reuses unchanged groups, and marks the corresponding roots with `treegen_render::gpu::GpuManaged` to suppress duplicate mesh generation. Removing the marker restores normal mesh generation. Keep group membership in sync with entity transforms, visibility and removal in your own systems.
+
+For standalone atlas cards, install `treegen_render::impostor::ImpostorPlugin` and spawn clones of an `Impostor` created from an atlas. Each clone shares one quad, an `ImpostorMaterial` and a texture. The [vertex shader](crates/treegen_render/src/impostor.wgsl) chooses the facing direction and atlas tile per view, including perspective and orthographic cameras. See the [constructor example](crates/treegen_render/src/impostor.rs).
+
+Query `&treegen_render::PlantCost` on mesh-backed plants after `PlantRenderSet`. Its `parts` contain asset IDs and logical sizes. Deduplicate those IDs to estimate a stand's payload. The component updates on a rebuild or cache lookup and is removed when the entity loses `Plant` or gains `GpuManaged`. The reusable `treegen_render::bench` module exposes blocking and incremental CPU tests. In the editor, `ProfilerPlugin` coordinates typed Bevy messages, image targets and asset queries. `TimingPlugin` collects clock samples and adds native render graph nodes around the camera driver.
 
 The live graph uses Block, Position and Wire components. The graph document is stored with the recipe, while Board holds pan, zoom, selection and a cached canvas. Changing only card coordinates does not regenerate a mesh. Geometry, placement, shader evaluation and export remain pure Rust APIs so they also work in headless tools.
 
 ### How the UI works
 
-The binary registers StudioPlugin alongside TreePlugin. Bevy Immediate 0.4 builds and reuses native Bevy UI entities. The library keeps only one page of asset rows alive. Bevy Flair 0.6 styles those same entities, including button states, text, spacing, sliders and colours. Both versions target Bevy 0.17.3.
+The binary registers `StudioPlugin` alongside `TreePlugin` and `GpuVegetationPlugin`. Bevy Immediate 0.4 builds and reuses native Bevy UI entities. The library keeps only one page of asset rows alive. Bevy Flair 0.6 styles those same entities, including button states, text, spacing, sliders and colours. Both versions target Bevy 0.17.3.
 
 - `src/studio/layout.rs` defines controls, the asset browser, menus and inspector.
 - `src/studio/layout/nodes.rs` and `src/studio/graph.rs` connect the graph schema to the inspector.
@@ -213,21 +311,24 @@ The binary registers StudioPlugin alongside TreePlugin. Bevy Immediate 0.4 build
 | Generator | Upstream Mulberry32, branch tier placement, taper, natural height response and tree condition rules. Custom Rust paths, forks, foliage and root construction. Identical seeds are repeatable here but will differ from Studio. |
 | Species | Shared broadleaf, conifer, palm, shrub, herbaceous, succulent, cactus and stone routines. Many specialist species use a shared form. Several flower organs and species-specific growth forms remain approximations. |
 | Editing | Search, forms, 14 tree habits, colours, seasonal controls, branch strokes, history, light, wind and three mesh resolutions. Stroke data supports parent IDs and offsets. Studio's ground-up trunk drawing, fork manipulation, pruning tools and terrain fitting are absent. |
-| Materials | Ten bark families, curved and alpha-masked foliage, vertex colours, a GPU wind shader and a visual node graph with nine preset styles. Shadows use the resting mesh. Roughness and metallic are averaged per surface. Full texture-space node baking and the neural prompt model are absent. |
+| Materials | Ten bark families, curved and alpha-masked foliage, vertex colours, GPU wind and a visual node graph with nine preset styles. Compute shadows follow wind. Bevy mesh shadows use the resting pose. GPU graph evaluation stores per-vertex roughness and metallic. CPU exports average them per surface. Full texture-space node baking and the neural prompt model are absent. |
 | Forest and impostors | Flat ground, seeded plant placements and a single elevation ring. The port does not implement terrain editing, full-sphere capture, parallax reprojection or multi-frame blending. |
 | Interchange | JSON recipe overlays preserve unknown keys without evaluating all of them. Three independent GLBs, single GLB and OBJ. No FBX, PTT1, engine kits, rig, collision export or shared-material LOD container. |
-| Platform | Native desktop, headless CLI, WebGL 2 editor and compact WebAssembly viewer. Dense meshes and multi-level downloads can block the browser main thread. |
+| Platform | Native desktop, headless CLI, WebGPU and WebGL 2 editors, and compact WebAssembly viewer. Dense recipes, CPU fallbacks and multi-level downloads can block the browser main thread. |
 
 ## Verification
 
 ```sh
 cargo test --workspace --locked
 cargo test --workspace --locked cache_benchmark -- --ignored --nocapture
+cargo test --locked -p treegen_render --lib gpu:: -- --ignored --nocapture
 cargo run --release --locked -p treegen_core --example bench
 node web/check.mjs dist --catalog
 ```
 
-Tests exercise recipe resolution, graph validation and editing, entity reuse and cleanup, growth and stand clocks, forest layout, bark textures, atlas maps, geometry and exports. The compact WebAssembly check generates all 1,444 catalog models at low detail. It also validates masked leaf and bark PNGs, zoom, all nine shader presets, site-dependent growth, grass and shrubs. The test initializes the Bevy module without launching a browser window. WebGL presentation and browser dialogs require a separate browser check.
+Tests exercise recipe resolution, graph validation and editing, entity reuse and cleanup, growth and stand clocks, forest layout, mixed renderer selection, bark textures, atlas maps, geometry and exports. The optional `gpu::` tests require a native compute adapter, including software Vulkan. They read back expanded geometry and generated bark and leaf mipmaps for comparison against the CPU reference.
+
+The compact WebAssembly check generates all 1,444 catalog models at low detail. It also validates masked leaf and bark PNGs, zoom, all nine shader presets, site-dependent growth, grass and shrubs. The check initializes both Bevy modules and verifies their browser driver bindings without launching a window. Exercise `?backend=webgpu` and `?backend=webgl` in a browser to check presentation and file dialogs.
 
 The generator benchmark measures fresh mesh generation after catalog loading. The cache test times mesh, material and texture preparation for English Oak at balanced detail, then checks repeated handle reuse. Both exclude GPU upload, rendering, UI and browser startup. They do not measure an end-to-end speedup.
 

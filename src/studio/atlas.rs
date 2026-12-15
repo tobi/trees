@@ -6,7 +6,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 #[cfg(not(target_arch = "wasm32"))]
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
 use treegen_impostor::Atlas;
-use treegen_render::impostor::{Impostor, ImpostorPlugin};
+use treegen_render::impostor::{Impostor, ImpostorMaterial, ImpostorPlugin};
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
@@ -166,7 +166,7 @@ fn billboard(
     cards: Query<Entity, With<PreviewCard>>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<ImpostorMaterial>>,
 ) {
     if !tools.billboard() {
         for id in &cards {

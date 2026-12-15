@@ -1,0 +1,56 @@
+{
+  "backend": "legacy",
+  "camera": {
+    "eye": [
+      0.0,
+      1.3200000524520874,
+      240.0
+    ],
+    "target": [
+      17.983129501342773,
+      1.3200000524520874,
+      239.3253173828125
+    ]
+  },
+  "fps": 0.6870185191486982,
+  "frame_intervals_ms": [
+    1555.486589,
+    1363.7971229999998,
+    1416.780811,
+    1433.434766,
+    1418.2938840000002,
+    1340.46109,
+    1380.661648,
+    1413.8888080000002,
+    1611.136579,
+    1649.149502,
+    1379.399042,
+    1386.872609,
+    1416.417305,
+    1379.537673,
+    1548.8356460000002,
+    1594.884344
+  ],
+  "frames": 16,
+  "gpu_camera_graph_ms": 1410.786826,
+  "gpu_samples": 14,
+  "height": 900,
+  "mean_frame_ms": 1455.5648386875,
+  "p95_ms": 1649.149502,
+  "present_mode": "Fifo",
+  "renderer": {
+    "arch": "x86_64",
+    "backend": "Vulkan",
+    "debug_assertions": true,
+    "device_type": "Cpu",
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 25.0.7-2+deb13u1 (LLVM 19.1.7)",
+    "name": "llvmpipe (LLVM 19.1.7, 256 bits)",
+    "os": "linux"
+  },
+  "requested_warmup_frames": 28,
+  "schema": "treegen-trackside-v1",
+  "scope": "Real frame intervals include the scene, HUD and display waits. P95 uses nearest rank. GPU timestamps span camera passes including shadows and HUD. Missing timestamps give null.",
+  "warmup_frames": 28,
+  "width": 1440
+}

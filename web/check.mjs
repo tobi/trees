@@ -19,8 +19,14 @@ async function load(js, payload) {
     return api;
 }
 if (!process.argv.includes("--viewer-only")) {
-    const bevy = await load("treegen.js", "engine.bin");
-    assert.equal(typeof bevy.launch,"function");
+    for (const [prefix, driver] of [["",/WebGL2RenderingContext/], ["gpu/",/requestAdapter/]]) {
+        // A shared Cargo target can replace the first binary on the second
+        // build. Verify each package binds its intended browser driver.
+        const js=prefix+"treegen.js";
+        assert.match(await readFile(path(js),"utf8"),driver,js+" backend binding");
+        const bevy=await load(js,prefix+"engine.bin");
+        assert.equal(typeof bevy.launch,"function");
+    }
     const tiles = await readFile(path("assets/specimens.png"));
     assert.equal(tiles.readUInt32BE(16),1976);
     assert.equal(tiles.readUInt32BE(20),1976);

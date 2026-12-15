@@ -3,6 +3,7 @@
 pub mod age;
 pub mod bench;
 pub mod forest;
+pub mod gpu;
 pub mod impostor;
 pub mod metrics;
 pub mod timing;
@@ -247,7 +248,10 @@ impl PlantCache {
 }
 fn rebuild(
     mut cmds: Commands,
-    plants: Query<(Entity, &Plant, Option<&Children>), Changed<Plant>>,
+    plants: Query<(Entity, &Plant, Option<&Children>), (Changed<Plant>, Without<gpu::GpuManaged>)>,
+    other: Query<(Entity, &Plant, Option<&Children>), Without<gpu::GpuManaged>>,
+    managed: Query<(Entity, Option<&Children>), Added<gpu::GpuManaged>>,
+    mut restored: RemovedComponents<gpu::GpuManaged>,
     generated: Query<&Generated>,
     mut removed: RemovedComponents<Plant>,
     former: Query<Option<&Children>, Without<Plant>>,
@@ -269,7 +273,23 @@ fn rebuild(
             }
         }
     }
-    for (id, plant, children) in &plants {
+    for (id, children) in &managed {
+        cmds.entity(id).remove::<PlantCost>();
+        for child in children
+            .into_iter()
+            .flat_map(|c| c.iter())
+            .filter(|id| generated.contains(*id))
+        {
+            cmds.entity(child).despawn();
+        }
+    }
+    // Changed<Plant> already includes new roots. A GPU marker removal
+    // can also restore a mesh without any change to the recipe.
+    let restored = restored
+        .read()
+        .filter(|&id| !plants.contains(id))
+        .filter_map(|id| other.get(id).ok());
+    for (id, plant, children) in plants.iter().chain(restored) {
         let (mut next, cost) =
             cache.get_or_build(plant, &mut meshes, &mut mats, &mut images, wind.0);
         cmds.entity(id).insert(cost);

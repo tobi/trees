@@ -4,6 +4,11 @@ version="0.1.0"
 edition="2024"
 license="MIT"
 description="Native Bevy procedural plant editor and mesh generator"
+[features]
+default=["webgl"]
+webgl=["bevy_internal/webgl"]
+webgpu=["bevy_internal/webgpu"]
+
 [dependencies]
 treegen_core={path="crates/treegen_core"}
 treegen_render={path="crates/treegen_render"}
@@ -32,7 +37,8 @@ opt-level=3
 bevy={version="0.17.3",default-features=false,features=["multi_threaded","x11","tonemapping_luts","zstd_rust","default_font"]}
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-bevy={version="0.17.3",default-features=false,features=["web","webgl2"]}
+bevy={version="0.17.3",default-features=false,features=["web"]}
+bevy_internal={version="0.17.3",default-features=false,optional=true}
 wasm-bindgen="0.2.130"
 getrandom={version="0.3",features=["wasm_js"]}
 
