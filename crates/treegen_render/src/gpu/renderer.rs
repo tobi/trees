@@ -18,11 +18,22 @@ use bevy::{
 use std::{collections::HashMap, sync::Arc};
 use wgpu::{util::DeviceExt, *};
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "cluster_tests.rs"]
+mod cluster_tests;
+#[path = "clusters.rs"]
+mod clusters;
+use clusters::{ClusterPrograms, Clusters};
+
 const TILE: u32 = 320;
 const SHADOW: u32 = 1536;
 const INSTANCE_BYTES: u64 = size_of::<super::Placement>() as u64;
 const DRAW_BYTES: u64 = 20;
 const BUCKETS: u64 = 5;
+// Draws 0..3 use wood ranges, 3 is the card, 4 is the complete shadow
+// caster and 5 reserves clipped slots. Draws 6..9 share the first three
+// instance streams to draw their corresponding alpha-tested leaf ranges.
+const COMMAND_BYTES: u64 = DRAW_BYTES * 9;
 const REVERSED: TextureFormat = TextureFormat::Depth32Float;
 const FRAME_BYTES: u64 = 192;
 const DRAW: &str = concat!(include_str!("frame.wgsl"), "\n", include_str!("draw.wgsl"));
@@ -145,20 +156,25 @@ struct Programs {
     fields: std::sync::OnceLock<super::fields::Fields>,
     expand: ComputePipeline,
     cull: ComputePipeline,
+    clusters: Option<ClusterPrograms>,
     draw: ShaderModule,
     material: BindGroupLayout,
     view: BindGroupLayout,
     sampler: Sampler,
     shade: TextureView,
     lighting: BindGroup,
+    comparison: Sampler,
     shade_layout: BindGroupLayout,
     atlas: RenderPipeline,
     shadow: RenderPipeline,
-    quad: Buffer,
+    strips: Buffer,
+    card_bounds: ComputePipeline,
     maps: Maps,
 }
 struct Target {
     mesh: RenderPipeline,
+    wood: RenderPipeline,
+    leaves: RenderPipeline,
     card: RenderPipeline,
     ground: RenderPipeline,
     circuit: RenderPipeline,
@@ -166,6 +182,8 @@ struct Target {
 #[derive(Clone, Copy)]
 enum Kind {
     Mesh,
+    Wood,
+    Leaves,
     Card,
     Ground,
     Circuit,
@@ -197,6 +215,8 @@ impl Pipeline<'_> {
         let buffers = [vertices, instances];
         let (vs, fs, inputs) = match kind {
             Kind::Mesh => ("geometry", "foliage", &buffers[..]),
+            Kind::Wood => ("geometry", "bark_only", &buffers[..]),
+            Kind::Leaves => ("geometry", "leaf_only", &buffers[..]),
             Kind::Card => ("billboard", "distant", &buffers[1..]),
             Kind::Ground => ("floor_vertex", "receiver", &buffers[..0]),
             Kind::Circuit => ("circuit_vertex", "road", &buffers[..0]),
@@ -352,13 +372,25 @@ impl Programs {
                 BindingResource::Sampler(&cmp),
             ],
         );
-        let quad = upload(
+        let card_bounds = compute(
             d,
-            "Impostor indices",
-            BufferUsages::INDEX,
-            &[0u32, 1, 2, 0, 2, 3],
+            "Analyze canopy coverage",
+            include_str!("card_bounds.wgsl"),
+            None,
         );
+        let strips = upload(
+            d,
+            "Impostor strips",
+            BufferUsages::INDEX,
+            &(0..16u32)
+                .flat_map(|band| [0u32, 1, 2, 0, 2, 3].map(|v| band * 4 + v))
+                .collect::<Vec<_>>(),
+        );
+        let use_clusters = d.limits().max_storage_buffers_per_shader_stage >= 4;
+        #[cfg(not(target_arch = "wasm32"))]
+        let use_clusters = use_clusters && std::env::var("TREEGEN_CLUSTERS").as_deref() != Ok("0");
         Self {
+            clusters: use_clusters.then(|| ClusterPrograms::new(d, &view)),
             expand,
             cull,
             draw,
@@ -367,10 +399,12 @@ impl Programs {
             sampler,
             shade,
             lighting,
+            comparison: cmp,
             shade_layout,
             atlas,
             shadow,
-            quad,
+            strips,
+            card_bounds,
             maps: Maps::new(d),
             fields: Default::default(),
         }
@@ -385,6 +419,8 @@ impl Programs {
         };
         Target {
             mesh: maker.build(Kind::Mesh, format, samples),
+            wood: maker.build(Kind::Wood, format, samples),
+            leaves: maker.build(Kind::Leaves, format, samples),
             card: maker.build(Kind::Card, format, samples),
             ground: maker.build(Kind::Ground, format, samples),
             circuit: maker.build(Kind::Circuit, format, samples),
@@ -419,6 +455,7 @@ struct Resident {
     tiles: Tiles,
     source: Arc<Group>,
     levels: Vec<Level>,
+    clusters: Option<Clusters>,
     billboard: Option<BindGroup>,
     cull: BindGroup,
     trees: Buffer,
@@ -475,7 +512,7 @@ impl Resident {
         let span = 2.06 * extent.y.max(extent.x.hypot(extent.z)).max(0.01);
         let height = treegen_core::num(&proto.recipe, "height", 10.).clamp(0.005, 150.);
         let surface = |key, fallback| treegen_core::num(&proto.recipe, key, fallback);
-        let mat = |wood_count, foliage: &TextureView| {
+        let mat = |wood_count, bark_or_bounds: &TextureView, foliage: &TextureView| {
             let params = upload(
                 d,
                 "Plant material",
@@ -496,14 +533,14 @@ impl Resident {
                 &programs.material,
                 &[
                     params.as_entire_binding(),
-                    BindingResource::TextureView(&wood),
+                    BindingResource::TextureView(bark_or_bounds),
                     BindingResource::TextureView(foliage),
                     BindingResource::Sampler(&programs.sampler),
                 ],
             )
         };
         let mut levels = vec![];
-        let mut commands = [[0u32; 5]; 5];
+        let mut commands = [[0u32; 5]; 9];
         for (i, p) in proto.plans.iter().enumerate() {
             let inputs = upload(
                 d,
@@ -552,9 +589,10 @@ impl Resident {
                 vertex,
                 index,
                 count,
-                material: mat(p.wood_vertices, &leaf),
+                material: mat(p.wood_vertices, &wood, &leaf),
             });
-            commands[i][0] = count;
+            commands[i][0] = p.wood_indices;
+            commands[i + 6] = [p.leaf_indices, 0, p.wood_indices, 0, 0];
         }
         let last = levels.last().unwrap();
         let adaptive = levels.len() > 1;
@@ -583,8 +621,42 @@ impl Resident {
             pass.set_vertex_buffer(0, canopy.vertex.slice(..));
             pass.set_index_buffer(canopy.index.slice(..), IndexFormat::Uint32);
             pass.draw_indexed(0..canopy.count, 0, 0..16);
-            commands[3][0] = 6;
-            mat(0, &atlas)
+            drop(pass);
+            // The card pipeline has no bark lookup. Reuse that texture
+            // binding for a 1 KiB map of occupied horizontal intervals.
+            let spans = d
+                .create_texture(&TextureDescriptor {
+                    label: Some("Canopy silhouettes"),
+                    size: Extent3d {
+                        width: 16,
+                        height: 16,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: TextureDimension::D2,
+                    format: TextureFormat::Rgba8Unorm,
+                    usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default());
+            let coverage = bind(
+                d,
+                &programs.card_bounds.get_bind_group_layout(0),
+                &[
+                    BindingResource::TextureView(&atlas),
+                    BindingResource::TextureView(&spans),
+                ],
+            );
+            let mut pass = enc.begin_compute_pass(&ComputePassDescriptor {
+                label: Some("Trim empty canopy bands"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&programs.card_bounds);
+            pass.set_bind_group(0, &coverage, &[]);
+            pass.dispatch_workgroups(16, 16, 1);
+            commands[3][0] = 16 * 6;
+            mat(0, &spans, &atlas)
         });
         let reset = upload(
             d,
@@ -596,7 +668,7 @@ impl Resident {
             d,
             "Draw arguments",
             BufferUsages::INDIRECT | BufferUsages::STORAGE | BufferUsages::COPY_DST,
-            DRAW_BYTES * BUCKETS,
+            COMMAND_BYTES,
         );
         let radius = extent.length() * if painter.is_some() { 4.5 } else { 1.08 };
         // Keep the spherical fallback for node graphs. A deformation
@@ -609,8 +681,18 @@ impl Resident {
                 extent.y,
             )
         };
+        // Two compacted copies at most, scoped to the largest near LOD.
+        // Cap transient index storage at 16 MiB per eligible prototype.
+        let cluster_programs = programs
+            .clusters
+            .as_ref()
+            .filter(|_| adaptive && (49152..=2097152).contains(&levels[0].count));
         let bounds = [
-            0,
+            if cluster_programs.is_some() {
+                (clusters::SLOTS as f32).to_bits()
+            } else {
+                0
+            },
             mid.to_bits(),
             height.to_bits(),
             radius.to_bits(),
@@ -621,6 +703,8 @@ impl Resident {
         ];
         let (trees, visible, stride, cull) =
             Self::instance_buffers(d, programs, &source, &draw, &bounds);
+        let clusters =
+            cluster_programs.map(|p| Clusters::new(d, enc, p, &levels[0], &visible, height));
         let tiles = Tiles {
             bark,
             leaf: key,
@@ -630,6 +714,7 @@ impl Resident {
         Self {
             source,
             levels,
+            clusters,
             billboard,
             draw,
             reset,
@@ -660,8 +745,8 @@ impl Resident {
         let visible = buffer(
             d,
             "Visible transforms",
-            BufferUsages::STORAGE | BufferUsages::VERTEX,
-            stride * BUCKETS,
+            BufferUsages::STORAGE | BufferUsages::VERTEX | BufferUsages::COPY_DST,
+            stride * BUCKETS + INSTANCE_BYTES * f32::from_bits(bounds[0]) as u64,
         );
         let bounds = upload(d, "Batch extent", BufferUsages::UNIFORM, bounds);
         let cull = bind(
@@ -684,55 +769,29 @@ impl Resident {
             self.bounds[4] = source.len() as u32;
             (self.trees, self.visible, self.stride, self.cull) =
                 Self::instance_buffers(d, programs, &source, &self.draw, &self.bounds);
+            if let (Some(c), Some(p)) = (&mut self.clusters, &programs.clusters) {
+                c.rebind(d, p, &self.levels[0], &self.visible);
+            }
         }
         self.source = source;
     }
     fn emit(&self, pass: &mut RenderPass<'_>, bucket: u64, mesh: &Level) {
         pass.set_bind_group(0, &mesh.material, &[]);
         pass.set_vertex_buffer(0, mesh.vertex.slice(..));
+        let stream = if bucket >= 6 { bucket - 6 } else { bucket };
         pass.set_vertex_buffer(
             1,
             self.visible
-                .slice(bucket * self.stride..(bucket + 1) * self.stride),
+                .slice(stream * self.stride..(stream + 1) * self.stride),
         );
         pass.set_index_buffer(mesh.index.slice(..), IndexFormat::Uint32);
         pass.draw_indexed_indirect(&self.draw, bucket * DRAW_BYTES);
     }
 }
 
-/// All cameras share one world-space depth texture. Reuse requires the
-/// same light matrix, which means retaining the previous centre too.
-#[derive(Default)]
-struct ShadowCache(Option<(Vec3, Vec3)>);
-
-impl ShadowCache {
-    fn select(&mut self, center: Vec3, sun: Vec3, cacheable: bool) -> (Vec3, bool) {
-        if cacheable
-            && let Some((origin, dir)) = self.0
-            && dir == sun
-            && origin.distance_squared(center) <= 64.
-        {
-            return (origin, false);
-        }
-        self.0 = cacheable.then_some((center, sun));
-        (center, true)
-    }
-}
-
-#[cfg(test)]
-#[test]
-fn shadow_reuse_depends_on_view_light_and_mode() {
-    let mut map = ShadowCache::default();
-    let draw = Vec3::ZERO;
-    let near = Vec3::X * 8.;
-    let far = Vec3::X * 9.;
-    assert_eq!(map.select(draw, Vec3::Y, true), (draw, true));
-    assert_eq!(map.select(near, Vec3::Y, true), (draw, false));
-    assert_eq!(map.select(far, Vec3::Y, true), (far, true));
-    assert!(map.select(far, Vec3::Z, true).1);
-    assert!(map.select(far, Vec3::Z, false).1);
-    assert!(map.select(far, Vec3::Z, true).1);
-}
+#[path = "shadow_cache.rs"]
+mod shadow_cache;
+use shadow_cache::{Refresh, ShadowCache};
 
 type Key = (TextureFormat, u32);
 struct Resources {
@@ -740,6 +799,7 @@ struct Resources {
     batches: Vec<Resident>,
     targets: HashMap<Key, Target>,
     shadow: std::sync::Mutex<ShadowCache>,
+    standby: Option<(TextureView, BindGroup)>,
 }
 
 #[derive(Resource, Default)]
@@ -772,8 +832,21 @@ fn prepare(
             batches: Vec::new(),
             targets: HashMap::new(),
             shadow: Default::default(),
+            standby: None,
         })
     });
+    if scene.racing && scene.track && state.standby.is_none() {
+        let standby = texture(d, REVERSED, SHADOW, SHADOW);
+        let lighting = bind(
+            d,
+            &state.programs.shade_layout,
+            &[
+                BindingResource::TextureView(&standby),
+                BindingResource::Sampler(&state.programs.comparison),
+            ],
+        );
+        state.standby = Some((standby, lighting));
+    }
     if state.batches.len() != scene.groups.len()
         || !state
             .batches
@@ -932,12 +1005,12 @@ impl ViewNode for Vegetation {
             (Vec3::ZERO, 15.)
         };
         let racing = scene.track && scene.racing;
-        let (center, refresh) =
-            state
-                .shadow
-                .lock()
-                .unwrap()
-                .select(center, sun, racing && scene.enabled);
+        let shadow = state
+            .shadow
+            .lock()
+            .unwrap()
+            .select(center, sun, racing && scene.enabled);
+        let center = shadow.center;
         let up = if sun.y.abs() > 0.99 { Vec3::X } else { Vec3::Y };
         let light = Mat4::orthographic_rh(-radius, radius, -radius, radius, 2.5 * radius, 0.01)
             * Mat4::look_at_rh(center + sun * 1.25 * radius, center, up);
@@ -948,7 +1021,13 @@ impl ViewNode for Vegetation {
         frame[32..36].copy_from_slice(&position.extend(seconds).to_array());
         frame[36..40].copy_from_slice(&sun.extend(scene.wind).to_array());
         frame[44] = u8::from(racing) as f32;
-        frame[45] = u8::from(!refresh) as f32;
+        frame[45] = match shadow.refresh {
+            Refresh::All => 0.,
+            Refresh::Reuse => 1.,
+            Refresh::Slice(id) => 2. + f32::from(id),
+        };
+        frame[46] = shadow.shift.x;
+        frame[47] = shadow.shift.z;
         frame[40..44].copy_from_slice(&[
             center.x,
             center.z,
@@ -963,6 +1042,16 @@ impl ViewNode for Vegetation {
             .resource::<RenderQueue>()
             .write_buffer(u, 0, bytemuck::cast_slice(&frame));
         let gpu = &state.programs;
+        let (other_z, other_light) = state
+            .standby
+            .as_ref()
+            .map(|(z, l)| (z, l))
+            .unwrap_or((&gpu.shade, &gpu.lighting));
+        let lighting = if shadow.second {
+            other_light
+        } else {
+            &gpu.lighting
+        };
         #[cfg(not(target_arch = "wasm32"))]
         use bevy::render::diagnostic::RecordDiagnostics;
         #[cfg(not(target_arch = "wasm32"))]
@@ -979,13 +1068,11 @@ impl ViewNode for Vegetation {
         }
         if scene.enabled {
             for batch in &state.batches {
-                encoder.copy_buffer_to_buffer(
-                    &batch.reset,
-                    0,
-                    &batch.draw,
-                    0,
-                    DRAW_BYTES * BUCKETS,
-                );
+                encoder.copy_buffer_to_buffer(&batch.reset, 0, &batch.draw, 0, COMMAND_BYTES);
+                if !racing && let Some(c) = &batch.clusters {
+                    encoder.clear_buffer(&batch.visible, batch.stride * BUCKETS, None);
+                    c.reset(encoder);
+                }
             }
             let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
                 label: Some("Cull vegetation and choose LOD"),
@@ -997,17 +1084,29 @@ impl ViewNode for Vegetation {
                 pass.set_bind_group(0, &batch.cull, &[]);
                 pass.dispatch_workgroups((batch.source.len() as u32).div_ceil(64), 1, 1);
             }
+            if !racing && let Some(programs) = &gpu.clusters {
+                for batch in &state.batches {
+                    if let Some(c) = &batch.clusters {
+                        c.compact(&mut pass, programs, view);
+                    }
+                }
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(r) = &recorder {
             r.end_time_span(encoder);
             r.begin_time_span(encoder, "shadows".into());
         }
-        if refresh && scene.enabled {
+        if shadow.refresh != Refresh::Reuse && scene.enabled {
+            let write_second = shadow.second ^ matches!(shadow.refresh, Refresh::Slice(_));
+            let mut target = depth(if write_second { other_z } else { &gpu.shade });
+            if matches!(shadow.refresh, Refresh::Slice(1..)) {
+                target.depth_ops.as_mut().unwrap().load = LoadOp::Load;
+            }
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
                 label: Some("Canopy shadows"),
                 color_attachments: &[],
-                depth_stencil_attachment: Some(depth(&gpu.shade)),
+                depth_stencil_attachment: Some(target),
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
@@ -1037,16 +1136,37 @@ impl ViewNode for Vegetation {
                 pass.set_pipeline(&programs.circuit);
                 pass.set_bind_group(0, &state.batches[0].levels[0].material, &[]);
                 pass.set_bind_group(1, view, &[]);
-                pass.set_bind_group(2, &gpu.lighting, &[]);
+                pass.set_bind_group(2, lighting, &[]);
                 pass.draw(0..4, 0..1);
             }
             if scene.enabled {
-                pass.set_pipeline(&programs.mesh);
                 pass.set_bind_group(1, view, &[]);
-                pass.set_bind_group(2, &gpu.lighting, &[]);
-                for batch in &state.batches {
-                    for (i, level) in batch.levels.iter().enumerate() {
-                        batch.emit(&mut pass, i as u64, level);
+                pass.set_bind_group(2, lighting, &[]);
+                for (pipeline, first) in [(&programs.wood, 0), (&programs.leaves, 6)] {
+                    pass.set_pipeline(pipeline);
+                    for batch in &state.batches {
+                        for (i, level) in batch.levels.iter().enumerate() {
+                            let p = &batch.source.prototype.plans[i];
+                            if (if first == 0 {
+                                p.wood_indices
+                            } else {
+                                p.leaf_indices
+                            }) != 0
+                            {
+                                batch.emit(&mut pass, first + i as u64, level);
+                            }
+                        }
+                    }
+                }
+                if !racing {
+                    for batch in &state.batches {
+                        if let Some(c) = &batch.clusters {
+                            let level = &batch.levels[0];
+                            pass.set_pipeline(&programs.mesh);
+                            pass.set_bind_group(0, &level.material, &[]);
+                            pass.set_vertex_buffer(0, level.vertex.slice(..));
+                            c.draw(&mut pass, level, &batch.visible);
+                        }
                     }
                 }
                 pass.set_pipeline(&programs.card);
@@ -1057,7 +1177,7 @@ impl ViewNode for Vegetation {
                             0,
                             batch.visible.slice(3 * batch.stride..4 * batch.stride),
                         );
-                        pass.set_index_buffer(gpu.quad.slice(..), IndexFormat::Uint32);
+                        pass.set_index_buffer(gpu.strips.slice(..), IndexFormat::Uint32);
                         pass.draw_indexed_indirect(&batch.draw, 3 * DRAW_BYTES);
                     }
                 }

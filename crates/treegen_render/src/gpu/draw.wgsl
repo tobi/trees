@@ -39,8 +39,10 @@ fn sway(m:Mesh,t:Tree)->vec3<f32>{
     let k=clamp(m.pos.y/h,0.,1.2);
     let phase=frame.eye_time.w*1.45+dot(t.pose.xz,vec2(0.16,0.10));
     let bend=0.038*k*k*(t.axis.w+0.28*sin(2.41*phase+2.3*m.pos.z/h));
-    let leaf=select(0.,0.004*m.uv.y,m.index>=model.wood_vertices);
-    let flutter=leaf*sin(8.3*phase + dot(m.pos,vec3(41.,23.,63.))/h);
+    var flutter=0.;
+    if m.index>=model.wood_vertices {
+        flutter=0.004*m.uv.y*sin(8.3*phase + dot(m.pos,vec3(41.,23.,63.))/h);
+    }
     return (t.pose.xyz + t.pose.w*(turn(m.pos,t.axis.xy)
         + vec3(bend+flutter,flutter,bend*0.36)*k*h*frame.sun_wind.w));
 }
@@ -52,10 +54,16 @@ fn attributes(m:Mesh,t:Tree,wp:vec3<f32>,clip:vec4<f32>)->Fragment{
     let w=sway(m,t);
     return attributes(m,t,w,frame.clip*vec4(w,1.));
 }
-@vertex fn caster(m:Mesh,t:Tree)->Fragment{
+struct ShadowFragment {
+    @builtin(position) clip:vec4<f32>,
+    @location(0) uv:vec2<f32>,
+    @location(1) @interpolate(flat) leaf:u32,
+}
+@vertex fn caster(m:Mesh,t:Tree)->ShadowFragment{
     var w=t.pose.xyz + t.pose.w*turn(m.pos,t.axis.xy);
     if frame.options.x<0.5 { w=sway(m,t); }
-    return attributes(m,t,w,frame.light*vec4(w,1.));
+    w+=vec3(frame.options.z,0.,frame.options.w);
+    return ShadowFragment(frame.light*vec4(w,1.),m.uv,u32(m.index>=model.wood_vertices));
 }
 fn tile(i:u32)->vec2<f32>{return vec2(f32(i%4u),f32(i/4u));}
 @vertex fn bake(m:Mesh,@builtin(instance_index) i:u32)->Fragment{
@@ -69,6 +77,7 @@ fn tile(i:u32)->vec2<f32>{return vec2(f32(i%4u),f32(i/4u));}
 fn surface(f:Fragment)->vec3<f32>{
     let gradx=dpdx(f.uv);
     let grady=dpdy(f.uv);
+    coverage(f);
     var sample:vec4<f32>;
     if f.leaf!=0u {
         sample=textureSampleGrad(blade,surface_sampler,clamp(f.uv,vec2(0.002),vec2(0.998)),gradx,grady);
@@ -88,6 +97,7 @@ fn visibility(p:vec3<f32>)->f32{
     let pos=frame.light*vec4(p,1.);
     let uv=pos.xy*vec2(0.5,-0.5)+0.5;
     let inside=smoothstep(0.,0.035,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+    if inside==0. {return 1.;}
     let depth=textureSampleCompareLevel(shade,shadow_sampler,uv,pos.z+0.00065);
     return mix(1.,depth,inside);
 }
@@ -101,13 +111,11 @@ fn fog(col:vec3<f32>,p:vec3<f32>)->vec4<f32>{
     let mist=clamp((length(p-frame.eye_time.xyz)-68.)/146.,0.,1.)*min(abs(frame.ground.w),1.);
     return vec4(mix(col,vec3(0.434,0.621,0.787),mist),1.);
 }
-@fragment fn foliage(f:Fragment)->@location(0) vec4<f32>{
-    let col=surface(f);
-    coverage(f);
+fn shade_surface(f:Fragment,col:vec3<f32>)->vec4<f32>{
+    if model.unlit!=0u {return fog(col,f.world);}
     let sun=frame.sun_wind.xyz;
     let n=normalize(f.normal);
     let lit=visibility(f.world+0.018*n);
-    if model.unlit!=0u {return fog(col,f.world);}
     let default_rough=select(model.wood_roughness,model.leaf_roughness,f.leaf!=0u);
     let rough=select(f.finish.x*(255./254.),default_rough,f.finish.x>0.998);
     let metal=f.finish.y;
@@ -115,9 +123,32 @@ fn fog(col:vec3<f32>,p:vec3<f32>)->vec4<f32>{
     let glint=pow(max(dot(n,half_dir),0.),mix(96.,6.,rough))*lit*(1.-rough)*mix(0.12,1.2,metal);
     return fog(col*lighting(n,sun,f.leaf,lit)*(1.-0.48*metal)+mix(vec3(1.),col,metal)*glint,f.world);
 }
-@fragment fn shadow(f:Fragment){
-    let a=textureSample(blade,surface_sampler,f.uv).a;
-    if f.leaf!=0u && a<0.43 {discard;}
+@fragment fn foliage(f:Fragment)->@location(0) vec4<f32>{
+    return shade_surface(f,surface(f));
+}
+// The common path uses separate draw ranges. Specialize away the unused
+// texture, leaf discard and material branches in each fragment pipeline.
+@fragment fn bark_only(f:Fragment)->@location(0) vec4<f32>{
+    let texel=textureSample(bark,surface_sampler,f.uv);
+    coverage(f);
+    var g=f;
+    g.leaf=0u;
+    return shade_surface(g,texel.rgb*f.color);
+}
+@fragment fn leaf_only(f:Fragment)->@location(0) vec4<f32>{
+    let dx=dpdx(f.uv);
+    let dy=dpdy(f.uv);
+    coverage(f);
+    let texel=textureSampleGrad(blade,surface_sampler,clamp(f.uv,vec2(0.002),vec2(0.998)),dx,dy);
+    if texel.a<0.43 {discard;}
+    var g=f;
+    g.leaf=1u;
+    return shade_surface(g,texel.rgb*f.color);
+}
+@fragment fn shadow(f:ShadowFragment){
+    let gx=dpdx(f.uv);
+    let gy=dpdy(f.uv);
+    if f.leaf!=0u && textureSampleGrad(blade,surface_sampler,f.uv,gx,gy).a<0.43 {discard;}
 }
 @fragment fn paint(f:Fragment)->@location(0) vec4<f32>{
     let col=surface(f);
@@ -125,24 +156,27 @@ fn fog(col:vec3<f32>,p:vec3<f32>)->vec4<f32>{
     return vec4(col*lighting(normalize(f.normal),normalize(vec3(-0.5,1.,0.35)),f.leaf,0.85),1.);
 }
 @vertex fn billboard(t:Tree,@builtin(vertex_index) vertex:u32)->Fragment{
-    let corner=array<vec2<f32>,4>(vec2(0.,0.),vec2(1.,0.),vec2(1.,1.),vec2(0.,1.))[vertex];
+    let band=vertex/4u;
+    let cell=array<vec2<f32>,4>(vec2(0.,0.),vec2(1.,0.),vec2(1.,1.),vec2(0.,1.))[vertex%4u];
     let delta=frame.eye_time.xyz-t.pose.xyz;
     let front=normalize(vec3(delta.x,0.,delta.z));
     let right=vec3(front.z,0.,-front.x);
+    let local=turn(front,t.axis.xy*vec2(1.,-1.));
+    let view=u32(round(atan2(local.x,local.z)*2.54647909)+16.)%16u;
+    let range=textureLoad(bark,vec2<i32>(i32(view),i32(band)),0).rg;
+    let corner=vec2(mix(range.x,range.y,cell.x),(f32(band)+cell.y)/16.);
     var p=t.pose.xyz+t.pose.w*(right*((corner.x-0.5)*model.span)
         +vec3(0.,model.mid+(0.5-corner.y)*model.span,0.));
     let phase=frame.eye_time.w*1.45+dot(t.pose.xz,vec2(0.16,0.10));
     let tilt=0.038*frame.sun_wind.w*(t.axis.w+0.28*sin(2.41*phase));
     p+=vec3(1.,0.,0.36)*tilt*(p.y-t.pose.y);
-    let local=turn(front,t.axis.xy*vec2(1.,-1.));
-    let view=u32(round(atan2(local.x,local.z)*2.54647909)+16.)%16u;
     let uv=(tile(view)+mix(vec2(0.004),vec2(0.996),corner))/vec2(4.,4.);
     return Fragment(frame.clip*vec4(p,1.),vec3(1.),front,uv,p,1u,t.axis.z,vec2(1.,0.));
 }
 @fragment fn distant(f:Fragment)->@location(0) vec4<f32>{
+    coverage(f);
     let rgba=textureSampleLevel(blade,surface_sampler,f.uv,0.);
     if rgba.a<0.35 {discard;}
-    coverage(f);
     return fog(rgba.rgb,f.world);
 }
 struct Ground {@builtin(position) clip:vec4<f32>, @location(0) world:vec3<f32>}

@@ -1,5 +1,5 @@
 //! Compact inputs for treegen_render's expand.wgsl. The seeded generator
-//! records a transported frame per wood ring and a seeded curve per tree shoot. Profiles
+//! records a centreline per limb and a seeded curve per tree shoot. Profiles
 //! are shared across the entire plant. No GPU dependency or readback needed.
 use crate::{HABITS, grow, growth, num, preset_by_name};
 use bevy_math::Vec3;
@@ -26,7 +26,7 @@ pub struct Plan {
 
 const HEADER: usize = 3;
 const BLADE: usize = 4;
-const RING: usize = 5;
+const SWEEP_LANES: u32 = 4;
 // data[1].z contains the texture bit and a bit for seeded tree shoots.
 // Grass reuses that word for a blade count, so check the mode first.
 const SHOOTS: f32 = 2.;
@@ -233,7 +233,8 @@ pub fn build(recipe: &Value, lod: u8) -> Option<Plan> {
 #[derive(Default)]
 pub(super) struct Recorder {
     data: Vec<[f32; 4]>,
-    rings: Vec<[f32; 4]>,
+    tasks: Vec<[f32; 4]>,
+    limbs: Vec<[f32; 4]>,
     patterns: Vec<[f32; 4]>,
     shoots: Vec<[f32; 4]>,
     shoot_blades: usize,
@@ -248,7 +249,7 @@ pub(super) struct Recorder {
 
 impl Recorder {
     // Binary layout shared with expand.wgsl, in units of 16-byte words:
-    // header[3], leaf profile[rows*2], leaves[count*4], rings[count*5],
+    // header[3], leaf profile[rows*2], leaves[count*4], sweep tasks, limbs,
     // bark profiles[2 words per angular sample]. Integer metadata is exact
     // in f32 because it addresses records, never the expanded leaf indices.
     pub fn profile(
@@ -270,7 +271,7 @@ impl Recorder {
     }
 
     // Tree layout after the shared header and blade profile:
-    // palette[3], offsets[ceil(leaves/16)], shoots[], rings[], patterns[].
+    // palette[3], offsets[ceil(leaves/16)], shoots[], tasks[], limbs[], patterns[].
     // Each selector addresses the first shoot for four consecutive blades.
     // The bounded scan in the shader never crosses more than three shoots.
     pub fn begin_shoots(&mut self, palette: [[f32; 4]; PALETTE], expected: usize, width: f32) {
@@ -384,26 +385,46 @@ impl Recorder {
         offset
     }
 
-    pub fn ring(&mut self, frame: [[f32; 4]; 4], stride: u32, first: bool, last: bool) {
-        let [x, y, z, radius] = frame[0];
-        let point = Vec3::new(x, y, z);
-        // Relief is bounded by 1 + .07 groove + .098 oval + .276 buttress.
-        self.include(point, point, radius.abs() * 1.5);
-        self.rings.extend(frame);
-        self.rings.push([
+    // A task is a group of four angular lanes. They share a read-only
+    // sequence of centreline samples and emit disjoint vertices and triangles.
+    // Limb payload: first task, stride, ring count, radius; tangent, circumference;
+    // then a single xyz + taper word per ring. The initial tangent comes from
+    // the original chord, which can differ from the first subdivided segment.
+    pub fn sweep(
+        &mut self,
+        tangent: Vec3,
+        radius: f32,
+        stride: u32,
+        profile: usize,
+        points: impl ExactSizeIterator<Item = [f32; 4]>,
+    ) {
+        let rings = points.len() as u32;
+        let sides = stride - 1;
+        let task = [
             self.wood_vertices as f32,
             self.wood_indices as f32,
-            stride as f32,
-            (u32::from(!first) + 2 * u32::from(last)) as f32,
-        ]);
-        self.wood_vertices += stride;
-        let sides = stride - 1;
-        if !first {
-            self.wood_indices += 6 * sides;
+            profile as f32,
+            self.limbs.len() as f32,
+        ];
+        self.limbs
+            .push([self.tasks.len() as f32, stride as f32, rings as f32, radius]);
+        self.limbs.push(
+            tangent
+                .extend((radius * std::f32::consts::TAU).max(0.001))
+                .to_array(),
+        );
+        self.tasks.extend(std::iter::repeat_n(
+            task,
+            stride.div_ceil(SWEEP_LANES) as usize,
+        ));
+        for sample in points {
+            let point = Vec3::from_slice(&sample);
+            // Relief is bounded by 1 + .07 groove + .098 oval + .276 buttress.
+            self.include(point, point, (radius * sample[3]).abs() * 1.5);
+            self.limbs.push(sample);
         }
-        if last {
-            self.wood_indices += 3 * (sides - 2);
-        }
+        self.wood_vertices += rings * stride;
+        self.wood_indices += (rings - 1) * 6 * sides + 3 * (sides - 2);
     }
 
     fn include(&mut self, a: Vec3, b: Vec3, pad: f32) {
@@ -463,7 +484,8 @@ impl Recorder {
 
     fn finish(mut self, height: f32, effect: [f32; 4]) -> Plan {
         let rows = self.data[0][2] as u32;
-        let rings = (self.rings.len() / RING) as u32;
+        let tasks = self.tasks.len() as u32;
+        let wood_words = self.tasks.len() + self.limbs.len();
         let (leaves, leaf_vertices, leaf_indices) = if self.data[0][3] == GRASS {
             let leaves = ((self.data.len() - HEADER) / BLADE) as u32;
             let blades = self.data[1][2] as u32;
@@ -476,7 +498,7 @@ impl Recorder {
         } else {
             let leaves = if self.uses_shoots() {
                 self.data
-                    .reserve_exact(self.shoots.len() + self.rings.len() + self.patterns.len() + 1);
+                    .reserve_exact(self.shoots.len() + wood_words + self.patterns.len() + 1);
                 self.data.append(&mut self.shoots);
                 self.shoot_blades as u32
             } else {
@@ -490,18 +512,19 @@ impl Recorder {
             self.data[1][0] = self.wood_vertices as f32;
             self.data[1][1] = self.wood_indices as f32;
             self.data[2][2] = self.data.len() as f32;
-            self.data[2][3] = (self.data.len() + self.rings.len()) as f32;
+            self.data[2][3] = (self.data.len() + wood_words) as f32;
             (
                 leaves,
                 (leaves - self.petals) * v + self.petals * 3,
                 (leaves - self.petals) * i + self.petals * 3,
             )
         };
-        self.data[0][0] = rings as f32;
+        self.data[0][0] = tasks as f32;
         self.data[0][1] = leaves as f32;
         self.data
-            .reserve_exact(self.rings.len() + self.patterns.len() + 1);
-        self.data.append(&mut self.rings);
+            .reserve_exact(wood_words + self.patterns.len() + 1);
+        self.data.append(&mut self.tasks);
+        self.data.append(&mut self.limbs);
         self.data.append(&mut self.patterns);
         // One trailing word for both layout variants. The CPU generator
         // applies these same effects after tessellation in conditions::finish.
@@ -525,7 +548,7 @@ impl Recorder {
             self.bounds[1] += pad;
             self.radial += pad.x;
         }
-        let lanes = 4 * rings + leaves * if self.uses_shoots() { 1 } else { 4 };
+        let lanes = SWEEP_LANES * tasks + leaves * if self.uses_shoots() { 1 } else { 4 };
         let mut plan = Plan {
             data: self.data,
             vertices: self.wood_vertices + leaf_vertices,
@@ -568,9 +591,9 @@ mod tests {
             assert!(x.hypot(z) <= plan.radial);
         }
         assert_eq!(plan.leaf_focus.is_some(), !leaves.positions.is_empty());
-        let [rings, count, rows, mode] = plan.data[0];
+        let [tasks, count, rows, mode] = plan.data[0];
         let seeded = mode != GRASS && plan.data[1][2] >= SHOOTS;
-        let lanes = 4 * rings as u32 + count as u32 * if seeded { 1 } else { 4 };
+        let lanes = SWEEP_LANES * tasks as u32 + count as u32 * if seeded { 1 } else { 4 };
         assert_eq!(plan.workgroups, lanes.div_ceil(128));
         if mode == GRASS {
             let blades = plan.data[1][2] as usize;
@@ -584,24 +607,71 @@ mod tests {
             }
             return plan;
         }
-        // Decode every ring's angular profile and compare against CPU vertices,
-        // including the duplicated UV seam and radius relief.
-        let [_, _, ring_start, pattern_start] = plan.data[2];
-        let r = &plan.data[ring_start as usize..pattern_start as usize];
-        assert_eq!(r.len(), rings as usize * RING);
-        for ring in r.chunks_exact(RING) {
-            let [x, y, z, radius] = ring[0];
-            let [a, b, c, _] = ring[1];
-            let [d, e, f, _] = ring[2];
-            let profile = pattern_start as usize + ring[3][3] as usize;
-            let [vertex, _, stride, _] = ring[4];
-            for j in 0..stride as usize {
-                let [cos, sin, relief, _] = plan.data[profile + j * 2];
-                let outward = Vec3::new(a, b, c) * cos + Vec3::new(d, e, f) * sin;
-                let point = Vec3::new(x, y, z) + outward * radius * relief;
-                assert_eq!(point.to_array(), wood.positions[vertex as usize + j]);
+        let [_, _, task_start, pattern_start] = plan.data[2];
+        let task_start = task_start as usize;
+        let (work, paths) = plan.data[task_start..pattern_start as usize].split_at(tasks as usize);
+        let mut vertices = 0;
+        let mut indices = 0;
+        let mut offset = 0;
+        for (id, &[vertex, index, profile, base]) in work.iter().enumerate() {
+            let path = &paths[base as usize..];
+            let [first, stride, rings, radius] = path[0];
+            let (stride, rings) = (stride as usize, rings as usize);
+            let j0 = (id - first as usize) * SWEEP_LANES as usize;
+            assert!(j0 < stride);
+            let [tx, ty, tz, circumference] = path[1];
+            let mut tangent = Vec3::new(tx, ty, tz);
+            let mut axis = tangent.any_orthonormal_vector();
+            let mut height = 0.;
+            let points = &path[2..2 + rings];
+            if j0 == 0 {
+                assert_eq!(
+                    (vertices, indices, offset),
+                    (vertex as usize, index as usize, base as usize)
+                );
+                vertices += rings * stride;
+                indices += (rings - 1) * (stride - 1) * 6 + (stride - 3) * 3;
+                offset += rings + 2;
+            }
+            // Replay the same angular workgroup as the GPU, including
+            // transport, taper, seam duplication and accumulated bark V.
+            for i in 0..rings {
+                let point = Vec3::from_slice(&points[i]);
+                let prev = points[i.saturating_sub(1)];
+                let next = points[(i + 1).min(rings - 1)];
+                let delta = Vec3::from_slice(&next) - Vec3::from_slice(&prev);
+                let dir = delta.normalize_or(tangent);
+                let den = 1. + tangent.dot(dir);
+                if den > 1e-5 {
+                    axis -= (dir + tangent) * (axis.dot(dir) / den);
+                }
+                let other = dir.cross(axis).normalize_or(dir.any_orthonormal_vector());
+                axis = other.cross(dir);
+                tangent = dir;
+                height += point.distance(Vec3::from_slice(&prev)) / circumference;
+                let rad = radius * points[i][3];
+                let slope = radius * (prev[3] - next[3]) / delta.length().max(1e-6);
+                for j in j0..(j0 + SWEEP_LANES as usize).min(stride) {
+                    let local = i * stride + j;
+                    let k = vertex as usize + local;
+                    let sample = pattern_start as usize + profile as usize + local * 2;
+                    let [cos, sin, relief, gradient] = plan.data[sample];
+                    let outward = axis * cos + other * sin;
+                    let around = other * cos - axis * sin;
+                    let normal = outward - around * gradient + dir * (slope * relief);
+                    assert_eq!(
+                        (point + outward * rad * relief).to_array(),
+                        wood.positions[k]
+                    );
+                    assert_eq!(normal.normalize_or(Vec3::Y).to_array(), wood.normals[k]);
+                    assert_eq!([plan.data[sample + 1][3], height], wood.uv[k]);
+                }
             }
         }
+        assert_eq!(
+            (vertices, indices, offset),
+            (wood.positions.len(), wood.indices.len(), paths.len())
+        );
         if seeded {
             let mut blade = 0;
             let droop = plan.data[HEADER + 2 * rows as usize + 2][3];
@@ -624,8 +694,7 @@ mod tests {
         // The petiole or flower origin is an exact knot in each mesh. This
         // catches any drift in RNG consumption, petal offsets or leaf order.
         let mut vertex = 0;
-        for blade in plan.data[HEADER + 2 * rows as usize..ring_start as usize].chunks_exact(BLADE)
-        {
+        for blade in plan.data[HEADER + 2 * rows as usize..task_start].chunks_exact(BLADE) {
             let [x, y, z, _] = blade[0];
             let base = Vec3::new(x, y, z);
             let get = |i| Vec3::from(leaves.positions[i]);

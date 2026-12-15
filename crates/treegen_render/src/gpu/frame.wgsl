@@ -5,7 +5,8 @@ struct Frame {
     sun_wind: vec4<f32>,
     // xz of shadow receiver centre, half extent, track flag
     ground: vec4<f32>,
-    // Racing LOD policy and reuse of the previous light-space depth map.
+    // Racing flag, shadow action (0 redraw, 1 reuse, 2..5 slice),
+    // then XZ translation for the future shadow map.
     options: vec4<f32>,
 }
 @group(1) @binding(0) var<uniform> frame: Frame;

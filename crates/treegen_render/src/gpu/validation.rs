@@ -328,7 +328,10 @@ fn compute_cull_lod_and_shadow_streams() {
         queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&frame));
         let bounds = [0, 1f32.to_bits(), 0, 1f32.to_bits(), N as u32, mode, 0, 0];
         let bounds = upload(bytemuck::cast_slice(&bounds), BufferUsages::UNIFORM);
-        let initial = [1800u32, 900, 120, 6, 120].map(|n| [n, 0, 0, 0, 0]);
+        let mut initial = [1800u32, 900, 120, 96, 120, 0, 150, 90, 45].map(|n| [n, 0, 0, 0, 0]);
+        for i in 0..3 {
+            initial[6 + i][2] = initial[i][0];
+        }
         let commands = upload(
             bytemuck::cast_slice(&initial),
             output | BufferUsages::INDIRECT,
@@ -370,6 +373,11 @@ fn compute_cull_lod_and_shadow_streams() {
             let mut draw = initial[slot];
             draw[1] = expected.len() as u32;
             assert_eq!(args[slot], draw, "indirect draw {case}, slot {slot}");
+            if slot < 3 {
+                let mut leaves = initial[6 + slot];
+                leaves[1] = draw[1];
+                assert_eq!(args[6 + slot], leaves, "leaf draw {case}, slot {slot}");
+            }
             // Atomic appends have no defined order across threads. Each
             // expected pose is unique, and the indirect count must match.
             let active = &stream[slot * N..slot * N + expected.len()];

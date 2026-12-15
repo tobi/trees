@@ -258,27 +258,38 @@ if(process.argv.includes("--catalog")){
 
 if (process.argv.includes("--track")) {
     const page=await readFile(path("performance.html"),"utf8");
-    const cases=["reference","full","racing","no-trees"];
-    let reference;
-    for (const name of cases) for(const prefix of ["track-","track-reverse-"]) {
-        const file=prefix+name+".json";
-        assert(page.includes("track-"+name+".json") && page.includes(prefix), file+" missing in comparison page");
-        const capture=JSON.parse(await readFile(path(file),"utf8"));
-        reference??=capture;
-        for(const key of ["backend","renderer","width","height","present_mode","camera","warmup_frames","frames"])
-            assert.deepEqual(capture[key],reference[key],file+" "+key);
-        const samples=capture.frame_intervals_ms;
-        assert.equal(samples.length,capture.frames);
-        assert(samples.every(x=>Number.isFinite(x)&&x>0));
-        const mean=samples.reduce((a,b)=>a+b,0)/samples.length;
-        assert(Math.abs(capture.mean_frame_ms-mean)<1e-5);
-        assert.equal(capture.p95_ms,samples.toSorted((a,b)=>a-b)[Math.ceil(0.95*samples.length)-1]);
-        if(name!=="reference"){
+    assert(page.includes('href="?route=long"'));
+    const routes=[
+        {base:"track-",cases:["full","racing","no-trees"],frames:24,warmup:28,step:0.5},
+        {base:"track-long-",cases:["racing"],frames:144,warmup:20,step:1}
+    ];
+    for(const {base,cases,frames,warmup,step} of routes) {
+        let reference;
+        for(const name of cases) for(const prefix of [base,base+"reverse-"]) for(const build of ["before","after"]) {
+            const stem=build+"-"+name+".json";
+            const file=prefix+stem;
+            assert(page.includes(base+stem) && page.includes(prefix), file+" missing in comparison page");
+            const capture=JSON.parse(await readFile(path(file),"utf8"));
+            reference??=capture;
+            assert.equal(capture.frames,frames);
+            assert.equal(capture.warmup_frames,warmup);
+            assert.equal(capture.camera.step_metres,step);
+            assert.equal(capture.camera.distance_metres,(frames-1)*step);
+            for(const key of ["backend","renderer","width","height","present_mode","camera","warmup_frames","frames"])
+                assert.deepEqual(capture[key],reference[key],file+" "+key);
+            const samples=capture.frame_intervals_ms;
+            assert.equal(samples.length,capture.frames);
+            assert(samples.every(x=>Number.isFinite(x)&&x>0));
+            const mean=samples.reduce((a,b)=>a+b,0)/samples.length;
+            assert(Math.abs(capture.mean_frame_ms-mean)<1e-5);
+            assert.equal(capture.p95_ms,samples.toSorted((a,b)=>a-b)[Math.ceil(0.95*samples.length)-1]);
             assert.equal(capture.mode,name==="full"?"full":"racing");
             assert.equal(capture.trees_enabled,name!=="no-trees");
             assert.equal(capture.gpu_group_placements,224);
             assert.equal(capture.msaa_samples,name==="full"?4:1);
+            assert.equal(capture.gpu_group_mesh_bytes,reference.gpu_group_mesh_bytes);
+            if(build==="after")assert(capture.gpu_group_upload_bytes<reference.gpu_group_upload_bytes);
         }
     }
-    console.log("Eight matched trackside captures, mean and P95 verified.");
+    console.log("Sixteen matched trackside captures, mean and P95 verified.");
 }

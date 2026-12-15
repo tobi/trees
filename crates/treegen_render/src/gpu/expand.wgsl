@@ -1,5 +1,6 @@
-// Layout matches treegen_core::plan::Recorder. Four adjacent lanes own a
-// ring or explicit blade. Seeded blades use a single lane. Offsets are exclusive prefix sums, so no atomics are needed.
+// Layout matches treegen_core::plan::Recorder. Each angular lane sweeps
+// a limb. Explicit blades use four lanes and seeded blades one. Exclusive
+// prefix sums assign disjoint vertex and index ranges without atomics.
 struct Vertex {
     x: f32, y: f32, z: f32,
     color: u32,
@@ -63,34 +64,67 @@ fn quad(i: u32, a: u32, b: u32, c: u32, d: u32) {
     tri(i + 3u, a, c, d);
 }
 
-fn ring(id: u32, lane: u32) {
-    let off = u32(data[2].z) + id * 5u;
-    let point = data[off];           // xyz centre, w radius
-    let axis = data[off + 1u];       // xyz radial axis, w bark V
-    let ortho = data[off + 2u];      // xyz second axis, w taper slope
-    let dir = data[off + 3u];        // xyz tangent, w profile offset
-    let info = vec4<u32>(data[off + 4u]);
-    let sides = info.z - 1u;
-    let profile = u32(data[2].w) + u32(dir.w);
-    for (var j = lane; j <= sides; j += 4u) {
-        let sample_at = profile + j * 2u;
-        let shape = data[sample_at]; // cos, sin, radius relief, angular slope
-        let tint = data[sample_at + 1u];
-        let outward = axis.xyz * shape.x + ortho.xyz * shape.y;
-        let around = ortho.xyz * shape.x - axis.xyz * shape.y;
-        let n = outward - around * shape.w + dir.xyz * (ortho.w * shape.z);
-        let k = info.x + j;
-        emit(k, point.xyz + outward * point.w * shape.z, unit(n, UP),
-             tint.xyz, vec2<f32>(tint.w, axis.w));
-        if ((info.w & 1u) != 0u && j > 0u) {
-            let prev = k - info.z;
-            quad(info.y + 6u * (j - 1u), prev - 1u, prev, k, k - 1u);
+// Match glam's any_orthonormal_vector, including the sign of negative zero.
+fn radial_axis(t:vec3<f32>) -> vec3<f32> {
+    let side = select(1., -1., (bitcast<u32>(t.z) & 0x80000000u) != 0u);
+    let a = -1. / (side + t.z);
+    return vec3<f32>(t.x*t.y*a, side+t.y*t.y*a, -t.y);
+}
+
+// One invocation emits a single angular column, including its UV seam
+// duplicate if j == sides. Adjacent lanes read the same path and write
+// consecutive vertices. All limb frames are transient register values.
+fn sweep(id:u32, lane:u32, tasks:u32) {
+    let first = u32(data[2].z);
+    let task = vec4<u32>(data[first + id]);
+    let off = first + tasks + task.w;
+    let limb = data[off];
+    let stride = u32(limb.y);
+    let j = (id - u32(limb.x)) * 4u + lane;
+    if (j >= stride) {return;}
+    let sides = stride - 1u;
+    let rings = u32(limb.z);
+    let init = data[off + 1u];
+    var tangent = init.xyz;
+    var axis = radial_axis(tangent);
+    var height = 0.;
+    var point = data[off + 2u];
+    var prev = point;
+    for (var i=0u; i<rings; i++) {
+        let next = data[off + 2u + min(i+1u,rings-1u)];
+        let delta = next.xyz - prev.xyz;
+        let dir = unit(delta,tangent);
+        let den = 1. + dot(tangent,dir);
+        if (den > 1e-5) {
+            axis -= (dir + tangent) * (dot(axis,dir) / den);
         }
-        if ((info.w & 2u) != 0u && j > 0u && j < sides - 1u) {
-            // Every tip also connects to its preceding ring.
-            let end = info.x + sides;
-            tri(info.y + sides * 6u + (j - 1u) * 3u, info.x, end - j - 1u, end - j);
+        let other = unit(cross(dir,axis),radial_axis(dir));
+        axis = cross(other,dir);
+        tangent = dir;
+        height += distance(point.xyz,prev.xyz) / init.w;
+        let radius = limb.w * point.w;
+        let slope = limb.w * (prev.w-next.w) / max(length(delta),1e-6);
+        let local = i * stride + j;
+        let sample_at = u32(data[2].w) + task.z + local * 2u;
+        let shape = data[sample_at];
+        let tint = data[sample_at+1u];
+        let outward = axis * shape.x + other * shape.y;
+        let around = other * shape.x - axis * shape.y;
+        let n = outward - around * shape.w + dir * (slope*shape.z);
+        let k = task.x + local;
+        emit(k,point.xyz + outward * radius * shape.z,unit(n,UP),
+             tint.xyz,vec2<f32>(tint.w,height));
+        if (i>0u && j>0u) {
+            let before = k - stride;
+            quad(task.y + 6u * ((i-1u)*sides+j-1u),before-1u,before,k,k-1u);
         }
+        prev = point;
+        point = next;
+    }
+    if (j>0u && j<sides-1u) {
+        let tip = task.x + (rings-1u)*stride;
+        let end = tip + sides;
+        tri(task.y + (rings-1u)*sides*6u + (j-1u)*3u,tip,end-j-1u,end-j);
     }
 }
 
@@ -313,14 +347,14 @@ fn grass(id: u32, lane: u32) {
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let id = gid.x / 4u;
     let lane = gid.x % 4u;
-    let rings = u32(data[0].x);
-    if (id < rings) {
-        ring(id, lane);
+    let tasks = u32(data[0].x);
+    if (id < tasks) {
+        sweep(id, lane, tasks);
     } else if (data[0].w == 2.) {
         if (id < u32(data[0].y)) { grass(id, lane); }
     } else {
         let seeded=data[1].z>=2.;
-        let blade=select(id-rings, gid.x-4u*rings, seeded);
+        let blade=select(id-tasks, gid.x-4u*tasks, seeded);
         if (blade < u32(data[0].y)) {leaf(blade,select(lane,0u,seeded),seeded);}
     }
 }

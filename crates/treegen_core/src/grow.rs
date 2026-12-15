@@ -387,8 +387,9 @@ impl Builder<'_> {
         }
         let template =
             slot.get_or_insert_with(|| Tube::new(self.p, self.bark, level, rings, sides));
-        let pattern = self.plan.as_mut().map_or(0, |plan| {
-            plan.pattern(
+        let tangent = (line[1] - line[0]).normalize_or(UP);
+        if let Some(plan) = &mut self.plan {
+            let pattern = plan.pattern(
                 level,
                 rings,
                 template.vertices.iter().map(|v| {
@@ -397,9 +398,25 @@ impl Builder<'_> {
                         v.colour.extend(v.u).to_array(),
                     ]
                 }),
-            )
-        });
-        let mut tangent = (line[1] - line[0]).normalize_or(UP);
+            );
+            // Keep Catmull-Rom interpolation on the CPU so that uploaded knots
+            // match the chords used for branch and foliage attachments exactly.
+            // The GPU parallel-transports the radial axis as it sweeps the limb.
+            plan.sweep(
+                tangent,
+                radius,
+                stride as u32,
+                pattern,
+                (0..rings).map(|i| {
+                    template
+                        .point(line, radius, i, steps)
+                        .extend(template.radii[i])
+                        .to_array()
+                }),
+            );
+            return;
+        }
+        let mut tangent = tangent;
         let mut axis = tangent.any_orthonormal_vector();
         let mut previous = line[0];
         let mut point = line[0];
@@ -425,22 +442,6 @@ impl Builder<'_> {
             let slope = radius * (template.radii[before] - template.radii[after])
                 / delta.length().max(1e-6);
             let offset = i * stride;
-            if let Some(plan) = &mut self.plan {
-                plan.ring(
-                    [
-                        point.extend(rad).to_array(),
-                        axis.extend(height).to_array(),
-                        cross.extend(slope).to_array(),
-                        dir.extend((pattern + 2 * offset) as f32).to_array(),
-                    ],
-                    stride as u32,
-                    i == 0,
-                    i + 1 == rings,
-                );
-                previous = point;
-                point = next;
-                continue;
-            }
             for (j, v) in template.vertices[offset..offset + stride]
                 .iter()
                 .enumerate()
@@ -463,9 +464,6 @@ impl Builder<'_> {
             }
             previous = point;
             point = next;
-        }
-        if self.plan.is_some() {
-            return;
         }
         let end = s.positions.len() as u32 - 1;
         for j in 1..sides as u32 - 1 {
